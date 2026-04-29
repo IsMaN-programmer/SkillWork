@@ -1,0 +1,651 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Ban, ChevronLeft, MoreVertical, Paperclip, SendHorizontal, ShieldCheck } from 'lucide-react';
+import { toast } from 'sonner';
+import { useAuth } from '@/components/AuthProvider';
+import { useOrders } from '@/components/OrdersProvider';
+import { useChat } from '@/components/ChatProvider';
+import { useUserSettings } from '@/components/UserSettingsProvider';
+import { getProfileAvatar, getProfileDisplayName } from '@/lib/userProfile';
+
+function formatDateTime(value: string): string {
+  return new Date(value).toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatLastSeen(value?: string): string {
+  if (!value) return 'не в сети';
+
+  const deltaMs = Date.now() - new Date(value).getTime();
+  if (deltaMs < 2 * 60 * 1000) return 'онлайн';
+
+  const minutes = Math.max(1, Math.floor(deltaMs / 60000));
+  if (minutes < 60) return `был онлайн ${minutes} мин назад`;
+
+  const hours = Math.floor(minutes / 60);
+  return `был онлайн ${hours} ч назад`;
+}
+
+function readFileAsDataUrl(file: File): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined);
+    reader.onerror = () => resolve(undefined);
+    reader.readAsDataURL(file);
+  });
+}
+
+export default function ChatPage() {
+  const { user, isLoggedIn, getUserById } = useAuth();
+  const { orders } = useOrders();
+  const { getSettings } = useUserSettings();
+  const { conversations, messages, presence, ensureConversation, sendMessage, editMessage, deleteMessage, toggleBlock, setTyping, heartbeat } = useChat();
+  const [searchParams] = useSearchParams();
+
+  const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
+  const [messageText, setMessageText] = useState('');
+  const [messageFiles, setMessageFiles] = useState<File[]>([]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState('');
+  const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
+  const [showMobileConversationList, setShowMobileConversationList] = useState(false);
+
+  const menuRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function onOutsideClick(event: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+
+    document.addEventListener('mousedown', onOutsideClick);
+    return () => document.removeEventListener('mousedown', onOutsideClick);
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    heartbeat(user.id);
+    const timer = window.setInterval(() => heartbeat(user.id), 20000);
+    return () => window.clearInterval(timer);
+  }, [user, heartbeat]);
+
+  useEffect(() => {
+    if (!user) return;
+
+    const orderId = searchParams.get('orderId');
+    const withUserId = searchParams.get('with');
+    if (!orderId || !withUserId) return;
+
+    const order = orders.find((item) => item.id === orderId);
+    if (!order) return;
+
+    const buyerId = order.createdBy.id;
+    const buyerEmail = order.createdBy.email;
+
+    let freelancerId = withUserId;
+    let freelancerEmail = order.offers.find((offer) => offer.userId === withUserId)?.userEmail || 'freelancer@local';
+
+    if (user.id !== buyerId) {
+      freelancerId = user.id;
+      freelancerEmail = user.email;
+    }
+
+    if (buyerId === freelancerId) return;
+    if (user.id !== buyerId && user.id !== freelancerId) return;
+
+    const conversation = ensureConversation({
+      orderId: order.id,
+      orderTitle: order.title,
+      buyerId,
+      buyerEmail,
+      freelancerId,
+      freelancerEmail,
+    });
+
+    setSelectedConversationId(conversation.id);
+  }, [searchParams, orders, user, ensureConversation]);
+
+  const userConversations = useMemo(() => {
+    if (!user) return [];
+
+    return conversations
+      .filter((item) => {
+        const isParticipant = item.buyerId === user.id || item.freelancerId === user.id;
+        if (!isParticipant) return false;
+
+        // Freelancer sees buyer chat only after first buyer message in that dialog.
+        if (item.freelancerId === user.id) {
+          return messages.some(
+            (message) => message.conversationId === item.id && message.senderId === item.buyerId
+          );
+        }
+
+        return true;
+      })
+      .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime());
+  }, [conversations, messages, user]);
+
+  useEffect(() => {
+    if (!userConversations.length) {
+      setSelectedConversationId(null);
+      setShowMobileConversationList(false);
+      return;
+    }
+
+    if (!selectedConversationId) {
+      setSelectedConversationId(userConversations[0].id);
+      return;
+    }
+
+    if (!userConversations.some((item) => item.id === selectedConversationId)) {
+      setSelectedConversationId(userConversations[0].id);
+    }
+  }, [selectedConversationId, userConversations]);
+
+  const openConversation = (conversationId: string) => {
+    setSelectedConversationId(conversationId);
+    setShowMobileConversationList(false);
+  };
+
+  const selectedConversation = useMemo(
+    () => userConversations.find((item) => item.id === selectedConversationId) ?? null,
+    [userConversations, selectedConversationId]
+  );
+
+  const conversationMessages = useMemo(() => {
+    if (!selectedConversation) return [];
+    return messages.filter((item) => item.conversationId === selectedConversation.id);
+  }, [messages, selectedConversation]);
+
+  const lastMessageMap = useMemo(() => {
+    const map = new Map<string, string>();
+    const sorted = [...messages].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+    sorted.forEach((message) => {
+      if (message.text.trim()) {
+        map.set(message.conversationId, message.text.trim());
+      } else if (message.attachments.length > 0) {
+        map.set(message.conversationId, `Файлов: ${message.attachments.length}`);
+      }
+    });
+
+    return map;
+  }, [messages]);
+
+  const counterpartId = useMemo(() => {
+    if (!selectedConversation || !user) return null;
+    return selectedConversation.buyerId === user.id ? selectedConversation.freelancerId : selectedConversation.buyerId;
+  }, [selectedConversation, user]);
+
+  const counterpartEmail = useMemo(() => {
+    if (!selectedConversation || !user) return '';
+    return selectedConversation.buyerId === user.id
+      ? selectedConversation.freelancerEmail
+      : selectedConversation.buyerEmail;
+  }, [selectedConversation, user]);
+
+  const counterpartUser = counterpartId ? getUserById(counterpartId) : null;
+  const counterpartSettings = counterpartId ? getSettings(counterpartId) : null;
+  const counterpartName = counterpartEmail ? getProfileDisplayName(counterpartEmail, counterpartSettings) : '';
+  const counterpartLastSeen = counterpartId ? presence[counterpartId] : undefined;
+
+  const isCounterpartTyping = useMemo(() => {
+    if (!selectedConversation || !counterpartId) return false;
+    const typing = selectedConversation.typing.find((item) => item.userId === counterpartId);
+    if (!typing) return false;
+    return Date.now() - new Date(typing.updatedAt).getTime() < 5000;
+  }, [selectedConversation, counterpartId]);
+
+  const blockedByMe = !!(selectedConversation && user && selectedConversation.blockedBy.includes(user.id));
+  const blockedByOther = !!(
+    selectedConversation && counterpartId && selectedConversation.blockedBy.includes(counterpartId)
+  );
+  const canSend = !!selectedConversation && !!user && !blockedByMe && !blockedByOther;
+  const selectedConversationKey = selectedConversation?.id ?? null;
+  const currentUserId = user?.id ?? null;
+
+  useEffect(() => {
+    if (!currentUserId || !selectedConversationKey) return;
+
+    const shouldSetTyping = messageText.trim().length > 0;
+    setTyping(selectedConversationKey, currentUserId, shouldSetTyping);
+  }, [messageText, selectedConversationKey, currentUserId, setTyping]);
+
+  useEffect(() => {
+    if (!currentUserId || !selectedConversationKey) return;
+
+    const conversationId = selectedConversationKey;
+    const userId = currentUserId;
+    return () => {
+      setTyping(conversationId, userId, false);
+    };
+  }, [selectedConversationKey, currentUserId, setTyping]);
+
+  useEffect(() => {
+    if (!messagesRef.current) return;
+    messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
+  }, [conversationMessages.length, selectedConversationId]);
+
+  const handleSend = async () => {
+    if (!user || !selectedConversation) return;
+
+    const attachments = await Promise.all(
+      messageFiles.map(async (file) => ({
+        name: file.name,
+        size: file.size,
+        dataUrl: await readFileAsDataUrl(file),
+      }))
+    );
+
+    const result = sendMessage(selectedConversation.id, user.id, {
+      text: messageText,
+      attachments,
+    });
+
+    if (result.ok === false) {
+      toast.error(result.error);
+      return;
+    }
+
+    setMessageText('');
+    setMessageFiles([]);
+    setTyping(selectedConversation.id, user.id, false);
+  };
+
+  const handleToggleBlock = () => {
+    if (!selectedConversation || !user) return;
+
+    const result = toggleBlock(selectedConversation.id, user.id);
+    if (result.ok === false) {
+      toast.error(result.error);
+      return;
+    }
+
+    toast.success(blockedByMe ? 'Пользователь разблокирован.' : 'Пользователь заблокирован.');
+    setMenuOpen(false);
+  };
+
+  const handleEditMessage = (messageId: string, currentText: string) => {
+    setEditingMessageId(messageId);
+    setEditingText(currentText);
+    setSelectedMessageId(null);
+  };
+
+  const handleSaveEdit = () => {
+    if (!user || !editingMessageId) return;
+
+    const result = editMessage(editingMessageId, user.id, editingText);
+    if (result.ok === false) {
+      toast.error(result.error);
+      return;
+    }
+
+    setEditingMessageId(null);
+    setEditingText('');
+    toast.success('Сообщение отредактировано.');
+  };
+
+  const handleCancelEdit = () => {
+    setEditingMessageId(null);
+    setEditingText('');
+  };
+
+  const handleDeleteMessage = (messageId: string) => {
+    if (!user) return;
+
+    const result = deleteMessage(messageId, user.id);
+    if (result.ok === false) {
+      toast.error(result.error);
+      return;
+    }
+
+    setSelectedMessageId(null);
+    toast.success('Сообщение удалено.');
+  };
+
+  if (!isLoggedIn || !user) {
+    return (
+      <div className="min-h-screen bg-background text-foreground pt-20 px-6 pb-10">
+        <div className="max-w-3xl mx-auto rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <h1 className="text-2xl font-bold text-slate-900 mb-3">Войдите в аккаунт</h1>
+          <p className="text-slate-600 mb-6">Чтобы открыть чат и переписываться по предложениям, войдите в систему.</p>
+          <Link
+            to="/"
+            className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-sky-600 text-white hover:bg-sky-700 transition-colors"
+          >
+            На главную
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-background text-foreground md:pt-20 md:px-6 md:pb-10 pt-16 md:h-screen md:overflow-hidden">
+      <div className="max-w-[1440px] mx-auto md:h-[calc(100vh-7rem)] h-[calc(100vh-4rem)] min-h-[560px] md:rounded-2xl md:border md:border-slate-200 md:bg-white md:shadow-sm overflow-hidden dark:border-slate-700 dark:bg-slate-950/95 dark:shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
+        <div className="h-full grid grid-cols-1 md:grid-cols-[320px_1fr]">
+          <aside className={`border-r border-slate-200 h-full flex flex-col bg-white dark:bg-slate-950 dark:border-slate-700 ${
+            selectedConversation && !showMobileConversationList ? 'max-md:hidden' : ''
+          }`}>
+            <div className="p-4 border-b border-slate-200 bg-white dark:bg-slate-950 dark:border-slate-700">
+              <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-50">Чаты</h1>
+              <p className="text-xs text-slate-500 mt-1 dark:text-slate-400">Пользователи, с которыми вы переписывались</p>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-2 space-y-1">
+              {userConversations.length === 0 ? (
+                <div className="p-4 text-sm text-slate-500 dark:text-slate-400">Диалогов пока нет. Откройте предложение во вкладке Проекты.</div>
+              ) : (
+                userConversations.map((conversation) => {
+                  const isSelected = conversation.id === selectedConversationId;
+                  const partnerId = conversation.buyerId === user.id ? conversation.freelancerId : conversation.buyerId;
+                  const partnerUser = getUserById(partnerId);
+                  const partnerEmail = partnerUser?.email || (conversation.buyerId === user.id ? conversation.freelancerEmail : conversation.buyerEmail);
+                  const partnerSettings = getSettings(partnerId);
+                  const partnerName = getProfileDisplayName(partnerEmail, partnerSettings);
+                  const preview = lastMessageMap.get(conversation.id) || 'Нет сообщений';
+
+                  return (
+                    <button
+                      key={conversation.id}
+                      type="button"
+                      onClick={() => openConversation(conversation.id)}
+                      className={`w-full text-left p-3 rounded-xl border transition-colors ${
+                        isSelected
+                          ? 'border-sky-300 bg-sky-50 dark:border-cyan-400/50 dark:bg-cyan-400/10'
+                          : 'border-transparent hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-900'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <Link
+                          to={`/profile/${partnerId}`}
+                          onClick={(event) => event.stopPropagation()}
+                          className="shrink-0"
+                        >
+                          <img src={getProfileAvatar(partnerEmail, partnerSettings)} alt={partnerName} className="w-10 h-10 rounded-full object-cover" />
+                        </Link>
+                        <div className="min-w-0">
+                          <Link
+                            to={`/profile/${partnerId}`}
+                            onClick={(event) => event.stopPropagation()}
+                            className="block text-sm font-semibold text-slate-900 hover:text-sky-700 truncate dark:text-slate-50 dark:hover:text-cyan-300"
+                          >
+                            {partnerName}
+                          </Link>
+                          <p className="text-xs text-slate-500 truncate dark:text-slate-400">{conversation.orderTitle}</p>
+                          <p className="text-xs text-slate-500 truncate mt-1 dark:text-slate-400">{preview}</p>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+
+          <section className={`h-full flex flex-col overflow-hidden ${
+            !selectedConversation || showMobileConversationList ? 'max-md:hidden' : ''
+          }`}>
+            {!selectedConversation ? (
+              <div className="h-full flex items-center justify-center text-slate-500 text-sm px-6 text-center dark:bg-slate-950 dark:text-slate-400">
+                Выберите чат слева или откройте предложение во вкладке Проекты.
+              </div>
+            ) : (
+              <>
+                <div className="border-b border-slate-200 p-4 flex items-start justify-between gap-3 flex-shrink-0 bg-white dark:bg-slate-950 dark:border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => setShowMobileConversationList(true)}
+                    className="md:hidden w-9 h-9 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50 flex items-center justify-center dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900"
+                    aria-label="Назад к списку чатов"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Link to={counterpartId ? `/profile/${counterpartId}` : '/profile'} className="shrink-0">
+                      <img
+                        src={getProfileAvatar(counterpartUser?.email || counterpartEmail, counterpartSettings)}
+                        alt={counterpartName}
+                        className="w-11 h-11 rounded-full object-cover"
+                      />
+                    </Link>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 truncate dark:text-slate-50">{counterpartName}</p>
+                      <p className="text-xs text-slate-500 truncate dark:text-slate-400">
+                        {isCounterpartTyping ? 'печатает...' : formatLastSeen(counterpartLastSeen)}
+                      </p>
+                      <p className="text-xs text-slate-500 truncate mt-0.5 dark:text-slate-400">Заказ: {selectedConversation.orderTitle}</p>
+                    </div>
+                  </div>
+
+                  <div className="relative" ref={menuRef}>
+                    <button
+                      type="button"
+                      onClick={() => setMenuOpen((prev) => !prev)}
+                      className="w-9 h-9 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900"
+                      aria-label="Меню диалога"
+                    >
+                      <MoreVertical className="w-4 h-4 mx-auto" />
+                    </button>
+
+                    {menuOpen && (
+                      <div className="absolute right-0 mt-2 w-48 rounded-xl border border-slate-200 bg-white shadow-lg p-2 z-20 dark:border-slate-700 dark:bg-slate-950">
+                        <button
+                          type="button"
+                          onClick={handleToggleBlock}
+                          className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors ${
+                            blockedByMe
+                              ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
+                              : 'text-rose-700 bg-rose-50 hover:bg-rose-100'
+                          }`}
+                        >
+                          {blockedByMe ? (
+                            <span className="inline-flex items-center gap-2">
+                              <ShieldCheck className="w-4 h-4" />
+                              Разблокировать
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-2">
+                              <Ban className="w-4 h-4" />
+                              Заблокировать
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div ref={messagesRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/70 min-h-0 dark:bg-slate-900/80">
+                  {conversationMessages.length === 0 && (
+                    <div className="text-center text-sm text-slate-500 py-8 dark:text-slate-400">Сообщений пока нет. Начните диалог.</div>
+                  )}
+
+                  {conversationMessages.map((message) => {
+                    const isMine = message.senderId === user.id;
+                    const isEditing = editingMessageId === message.id;
+                    const isSelected = selectedMessageId === message.id;
+                    return (
+                      <div key={message.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'} group`}>
+                        <div
+                          className={`max-w-[85%] rounded-2xl px-4 py-3 shadow-sm relative ${
+                            isMine ? 'bg-sky-600 text-white dark:bg-cyan-600' : 'bg-white border border-slate-200 text-slate-800 dark:bg-slate-950 dark:border-slate-700 dark:text-slate-100'
+                          }`}
+                        >
+                          {isMine && !isEditing && isSelected && (
+                            <div className="absolute -top-10 right-0 flex gap-1 bg-white rounded-lg shadow-lg p-1 border border-slate-200 dark:bg-slate-950 dark:border-slate-700">
+                              <button
+                                type="button"
+                                onClick={() => handleEditMessage(message.id, message.text)}
+                                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1 text-xs dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                              >
+                                ✎ Изменить
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteMessage(message.id)}
+                                className="px-3 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 flex items-center gap-1 text-xs"
+                              >
+                                ✕ Удалить
+                              </button>
+                            </div>
+                          )}
+
+                          {isEditing ? (
+                            <div className="space-y-2">
+                              <textarea
+                                value={editingText}
+                                onChange={(e) => setEditingText(e.target.value)}
+                                className="w-full min-h-[60px] px-3 py-2 rounded-lg border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none resize-y text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-cyan-500/20"
+                              />
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={handleSaveEdit}
+                                  className="px-3 py-1 rounded-lg bg-sky-600 text-white text-xs hover:bg-sky-700"
+                                >
+                                  Сохранить
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={handleCancelEdit}
+                                  className="px-3 py-1 rounded-lg bg-slate-200 text-slate-700 text-xs hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                                >
+                                  Отмена
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div onClick={() => isMine && setSelectedMessageId(isSelected ? null : message.id)} className={isMine ? 'cursor-pointer' : ''}>
+                              {!!message.text && <p className="text-sm whitespace-pre-wrap">{message.text}</p>}
+
+                              {!!message.attachments.length && (
+                                <div className={`${message.text ? 'mt-2' : ''} flex flex-wrap gap-2`}>
+                                  {message.attachments.map((file) =>
+                                    file.dataUrl ? (
+                                      <a
+                                        key={file.id}
+                                        href={file.dataUrl}
+                                        download={file.name}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs ${
+                                          isMine
+                                            ? 'bg-sky-500 text-white hover:bg-sky-400'
+                                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'
+                                        } transition-colors`}
+                                      >
+                                        <Paperclip className="w-3 h-3" />
+                                        {file.name}
+                                      </a>
+                                    ) : (
+                                      <span
+                                        key={file.id}
+                                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs ${
+                                          isMine ? 'bg-sky-500 text-white/85' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300'
+                                        }`}
+                                      >
+                                        <Paperclip className="w-3 h-3" />
+                                        {file.name}
+                                      </span>
+                                    )
+                                  )}
+                                </div>
+                              )}
+
+                              <p className={`text-[11px] mt-2 ${isMine ? 'text-white/80' : 'text-slate-400 dark:text-slate-500'}`}>
+                                {formatDateTime(message.createdAt)}
+                                {message.isEdited && <span className="ml-2">(изменено)</span>}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="border-t border-slate-200 p-4 space-y-3 flex-shrink-0 bg-white dark:bg-slate-950 dark:border-slate-700">
+                  {blockedByMe && (
+                    <div className="text-xs rounded-lg border border-amber-200 bg-amber-50 text-amber-700 px-3 py-2">
+                      Вы заблокировали пользователя. Разблокируйте его, чтобы снова писать.
+                    </div>
+                  )}
+
+                  {blockedByOther && (
+                    <div className="text-xs rounded-lg border border-rose-200 bg-rose-50 text-rose-700 px-3 py-2">
+                      Пользователь вас заблокировал. Вы не можете отправлять сообщения.
+                    </div>
+                  )}
+
+                  <div className="flex items-start gap-2">
+                    <textarea
+                      value={messageText}
+                      onChange={(event) => setMessageText(event.target.value)}
+                      placeholder="Введите сообщение"
+                      disabled={!canSend}
+                      className="flex-1 min-h-[84px] px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none resize-y disabled:bg-slate-100 disabled:text-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-cyan-400 dark:focus:ring-cyan-500/20 dark:disabled:bg-slate-900/60"
+                    />
+
+                    <div className="flex flex-col gap-2">
+                      <label className="w-10 h-10 rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-50 cursor-pointer flex items-center justify-center dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-900">
+                        <Paperclip className="w-4 h-4" />
+                        <input
+                          type="file"
+                          multiple
+                          disabled={!canSend}
+                          onChange={(event) => setMessageFiles(Array.from(event.target.files ?? []))}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={handleSend}
+                        disabled={!canSend}
+                        className="w-10 h-10 rounded-xl bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+                        aria-label="Отправить"
+                      >
+                        <SendHorizontal className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {!!messageFiles.length && (
+                    <div className="flex flex-wrap gap-2">
+                      {messageFiles.map((file, index) => (
+                        <span
+                          key={`${file.name}-${file.size}`}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs relative group dark:bg-slate-800 dark:text-slate-100"
+                        >
+                          <Paperclip className="w-3 h-3" />
+                          {file.name}
+                          <button
+                            type="button"
+                            onClick={() => setMessageFiles(messageFiles.filter((_, i) => i !== index))}
+                            className="ml-1 w-4 h-4 rounded-full bg-slate-300 hover:bg-slate-400 text-slate-600 hover:text-slate-800 flex items-center justify-center transition-colors dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600"
+                            aria-label="Удалить файл"
+                          >
+                            <span className="text-xs leading-none">×</span>
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

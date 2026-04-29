@@ -1,0 +1,344 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@500;600;700;900&family=JetBrains+Mono:wght@400;500&display=swap");
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+==========================================================================
+【AI HANDOVER NOTE】
+1. DESIGN PHILOSOPHY:
+   - Cyberpunk Minimalism: Футуристичная эстетика с чистым UX, где технологичность встречается с функциональностью
+   - Neo-noir Digital: Глубокие темные поверхности с неоновыми акцентами, создающие ощущение погружения в цифровое пространство
+   - Glassmorphism 2.0: Матовые полупрозрачные поверхности с backdrop-blur для создания глубины и многослойности
+   - Neon Physicality: Использование светящихся контуров (rim-light) и неоновых теней для создания объема и технологичной атмосферы
+   - Выбор стиля обусловлен требованием создать деловую, но вдохновляющую платформу, где пользователи чувствуют себя в авангарде технологий
+
+2. TYPOGRAPHY:
+   - Inter: Основной UI-шрифт, обеспечивающий отличную читаемость в темных интерфейсах, нейтральный и современный
+   - Orbitron: Display-шрифт для логотипа "Skillwork" и заголовков, создающий футуристичную технологичную атмосферу
+   - JetBrains Mono: Для кодовых блоков, технических данных и статистики, усиливая tech-ориентированность платформы
+
+3. COLOR SYSTEM:
+   - Бренд построен на неоновом cyan (H=195°) как основном цвете, символизирующем инновации и цифровое будущее
+   - --brand (cyan) → --primary для основных действий, --accent для интерактивных элементов, --ring для фокусных состояний
+   - --secondary использует пурпурный (H=290°) для создания киберпанк-контраста и выделения альтернативных действий
+   - Destructive (оранжевый H=25°) и Success (бирюзовый H=170°) интегрированы в неоновую палитру
+   - Dark mode как primary: глубокий черный (#080b10) с высококонтрастными неоновыми акцентами
+   - Light mode (для accessibility): сохраняет киберпанк-эстетику через приглушенные тона
+
+4. USAGE GUIDE:
+   - Layout: Full-width dashboard с центральным контент-блоком, симметричная композиция
+   - Neon Effects: Используйте box-shadow с cyan/magenta для glow-эффектов на hover/focus состояниях
+   - Glassmorphism: backdrop-blur(12px) + rgba backgrounds для карточек, модалов, навигации
+   - Rim-light: Тонкие светящиеся границы (1px) на интерактивных элементах
+   - Animations: Пульсирующие иконки (pulse), мерцающий курсор (blink), плавные transitions (300ms cubic-bezier)
+   - Категории: 12 блоков с иконками должны иметь hover-состояния с усилением glow
+   - Кнопки: "Разместить заказ" (primary cyan), "Найти" (success teal), "Вход" (accent orange), "Регистрация" (secondary magenta)
+   - Футер: Затемненный (muted) с тонким свечением текста для читаемости
+==========================================================================
+*/
+
+:root {
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Courier New', monospace;
+  
+  /* Radius */
+  --radius: 0.5rem;
+
+  /* Core UI Tokens */
+  --background: oklch(0.98 0.005 240);
+  --foreground: oklch(0.15 0.02 240);
+  --card: oklch(0.96 0.008 240);
+  --card-foreground: oklch(0.18 0.02 240);
+  --popover: oklch(0.97 0.006 240);
+  --popover-foreground: oklch(0.16 0.02 240);
+  --primary: oklch(0.58 0.18 195);
+  --primary-foreground: oklch(0.98 0.005 195);
+  --secondary: oklch(0.52 0.22 290);
+  --secondary-foreground: oklch(0.98 0.005 290);
+  --muted: oklch(0.92 0.01 240);
+  --muted-foreground: oklch(0.48 0.02 240);
+  --accent: oklch(0.62 0.2 25);
+  --accent-foreground: oklch(0.98 0.005 25);
+  --destructive: oklch(0.58 0.22 25);
+  --destructive-foreground: oklch(0.98 0.005 25);
+  --border: oklch(0.85 0.015 240);
+  --input: oklch(0.88 0.012 240);
+  --ring: oklch(0.58 0.18 195);
+  
+  /* Chart Tokens */
+  --chart-1: oklch(0.58 0.18 195);
+  --chart-2: oklch(0.52 0.22 290);
+  --chart-3: oklch(0.62 0.2 25);
+  --chart-4: oklch(0.55 0.16 170);
+  --chart-5: oklch(0.48 0.18 320);
+  
+  /* Sidebar Tokens */
+  --sidebar: oklch(0.96 0.008 240);
+  --sidebar-foreground: oklch(0.18 0.02 240);
+  --sidebar-primary: oklch(0.58 0.18 195);
+  --sidebar-primary-foreground: oklch(0.98 0.005 195);
+  --sidebar-accent: oklch(0.62 0.2 25);
+  --sidebar-accent-foreground: oklch(0.98 0.005 25);
+  --sidebar-border: oklch(0.85 0.015 240);
+  --sidebar-ring: oklch(0.58 0.18 195);
+}
+
+.dark {
+  --background: oklch(0.12 0.015 240);
+  --foreground: oklch(0.92 0.01 195);
+  --card: oklch(0.16 0.018 240);
+  --card-foreground: oklch(0.90 0.012 195);
+  --popover: oklch(0.14 0.016 240);
+  --popover-foreground: oklch(0.92 0.01 195);
+  --primary: oklch(0.68 0.22 195);
+  --primary-foreground: oklch(0.12 0.015 195);
+  --secondary: oklch(0.62 0.26 290);
+  --secondary-foreground: oklch(0.12 0.015 290);
+  --muted: oklch(0.22 0.02 240);
+  --muted-foreground: oklch(0.65 0.015 240);
+  --accent: oklch(0.68 0.24 25);
+  --accent-foreground: oklch(0.12 0.015 25);
+  --destructive: oklch(0.65 0.26 25);
+  --destructive-foreground: oklch(0.98 0.005 25);
+  --border: oklch(0.28 0.025 240);
+  --input: oklch(0.25 0.022 240);
+  --ring: oklch(0.68 0.22 195);
+  
+  /* Chart Tokens */
+  --chart-1: oklch(0.68 0.22 195);
+  --chart-2: oklch(0.62 0.26 290);
+  --chart-3: oklch(0.68 0.24 25);
+  --chart-4: oklch(0.65 0.20 170);
+  --chart-5: oklch(0.60 0.22 320);
+  
+  /* Sidebar Tokens */
+  --sidebar: oklch(0.14 0.016 240);
+  --sidebar-foreground: oklch(0.90 0.012 195);
+  --sidebar-primary: oklch(0.68 0.22 195);
+  --sidebar-primary-foreground: oklch(0.12 0.015 195);
+  --sidebar-accent: oklch(0.68 0.24 25);
+  --sidebar-accent-foreground: oklch(0.12 0.015 25);
+  --sidebar-border: oklch(0.28 0.025 240);
+  --sidebar-ring: oklch(0.68 0.22 195);
+}
+
+@theme inline {
+  /* Shadcn Core Mapping */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Charts Mapping */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* Sidebar Mapping */
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Typography */
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  /* Radius */
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* Neon Glow Custom Vars */
+:root {
+  --neon-cyan: #00d4ff;
+  --neon-teal: #00ffcc;
+  --neon-orange: #ff6b00;
+  --neon-purple: #c600ff;
+  --neon-blue: #0055ff;
+  --surface-glass: rgba(255, 255, 255, 0.86);
+  --surface-glass-light: rgba(15, 23, 42, 0.05);
+  --bg-primary: oklch(0.985 0.004 230);
+  --bg-secondary: oklch(0.965 0.008 235);
+  --bg-gradient-start: oklch(0.985 0.004 230);
+  --bg-gradient-end: oklch(0.965 0.008 235);
+}
+
+.dark {
+  --bg-primary: #080b10;
+  --bg-secondary: #0a0f1e;
+  --bg-gradient-start: #080b10;
+  --bg-gradient-end: #0a0f1e;
+  --surface-glass: rgba(15, 20, 40, 0.7);
+  --surface-glass-light: rgba(255,255,255,0.04);
+}
+
+.light {
+  --bg-primary: oklch(0.985 0.004 230);
+  --bg-secondary: oklch(0.965 0.008 235);
+  --bg-gradient-start: oklch(0.985 0.004 230);
+  --bg-gradient-end: oklch(0.965 0.008 235);
+  --surface-glass: rgba(255, 255, 255, 0.86);
+  --surface-glass-light: rgba(15, 23, 42, 0.05);
+}
+
+@keyframes blink-cursor {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+@keyframes neon-pulse {
+  0%, 100% { opacity: 1; filter: brightness(1); }
+  50% { opacity: 0.75; filter: brightness(1.4); }
+}
+@keyframes glow-breathe {
+  0%, 100% { box-shadow: 0 0 6px 1px rgba(14, 116, 144, 0.2); }
+  50% { box-shadow: 0 0 12px 3px rgba(14, 116, 144, 0.3); }
+}
+@keyframes scan-line {
+  0% { transform: translateY(-100%); }
+  100% { transform: translateY(100vh); }
+}
+@keyframes float-up {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+.cursor-blink::after {
+  content: '|';
+  animation: blink-cursor 1s infinite;
+  color: var(--neon-cyan);
+}
+.neon-glow {
+  animation: glow-breathe 2.5s ease-in-out infinite;
+}
+.neon-pulse {
+  animation: neon-pulse 2s ease-in-out infinite;
+}
+.float-animation {
+  animation: float-up 3s ease-in-out infinite;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply scroll-smooth antialiased;
+  }
+
+  html.light {
+    background: oklch(0.98 0.005 240);
+  }
+
+  html.dark {
+    background: #080b10;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans min-h-screen;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    transition: background-color 0.3s ease, color 0.3s ease;
+    background:
+      radial-gradient(circle at 15% 10%, rgba(2, 132, 199, 0.12), transparent 32%),
+      radial-gradient(circle at 85% 0%, rgba(37, 99, 235, 0.1), transparent 34%),
+      linear-gradient(180deg, #f8fbff 0%, #f4f8ff 42%, #f8fafc 100%);
+  }
+
+  html.dark body {
+    background: linear-gradient(180deg, #080b10 0%, #0a0f1e 100%);
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-semibold tracking-tight;
+  }
+
+  code, pre {
+    @apply font-mono;
+  }
+
+  ::selection {
+    @apply bg-primary/20 text-primary;
+  }
+
+  html.dark .bg-white {
+    background-color: rgb(15 23 42 / 0.92) !important;
+  }
+
+  html.dark .bg-slate-50,
+  html.dark .bg-slate-100 {
+    background-color: rgb(30 41 59 / 0.82) !important;
+  }
+
+  html.dark .border-slate-200,
+  html.dark .border-slate-300 {
+    border-color: rgb(51 65 85 / 0.95) !important;
+  }
+
+  html.dark .text-slate-900,
+  html.dark .text-slate-800,
+  html.dark .text-slate-700 {
+    color: rgb(248 250 252) !important;
+  }
+
+  html.dark .text-slate-600,
+  html.dark .text-slate-500 {
+    color: rgb(203 213 225) !important;
+  }
+
+  html.dark input,
+  html.dark textarea,
+  html.dark select {
+    background-color: rgb(15 23 42 / 0.9);
+    color: rgb(248 250 252);
+  }
+
+  html.dark input::placeholder,
+  html.dark textarea::placeholder {
+    color: rgb(148 163 184);
+  }
+
+  html.dark .bg-gradient-to-b.from-white,
+  html.dark .bg-gradient-to-b.from-slate-50\/60,
+  html.dark .bg-gradient-to-b.to-slate-50\/70,
+  html.dark .bg-gradient-to-b.to-slate-50\/80 {
+    background: linear-gradient(180deg, #080b10 0%, #0a0f1e 100%) !important;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    @apply bg-transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply bg-muted-foreground/20 rounded-full hover:bg-muted-foreground/40;
+  }
+}
