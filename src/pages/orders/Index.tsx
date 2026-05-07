@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/components/AuthProvider';
 import { useStatistics } from '@/components/StatisticsProvider';
 import {
+  isOrderLockedForOffers,
   ORDER_CATEGORY_OPTIONS,
   ORDER_FILTER_OPTIONS,
   type OfferDurationUnit,
@@ -16,6 +17,7 @@ import { getProfileAvatar, getProfileDisplayName } from '@/lib/userProfile';
 import { useUserSettings } from '@/components/UserSettingsProvider';
 
 const PAGE_SIZE = 10;
+const ORDER_DESCRIPTION_MAX_LENGTH = 1500;
 
 function formatPrice(price: number): string {
   return `${price.toLocaleString('ru-RU')} сум`;
@@ -225,6 +227,11 @@ export default function OrdersPage() {
     if (!requireAuth('предложения услуги')) return;
     if (!user) return;
 
+    if (isOrderLockedForOffers(order)) {
+      toast.error('Покупатель уже выбрал исполнителя для этого заказа.');
+      return;
+    }
+
     if (role !== 'freelancer') {
       toast.error('Чтобы предложить услугу, переключите роль на «Фрилансер».');
       return;
@@ -430,12 +437,12 @@ export default function OrdersPage() {
                 <label className="block text-sm text-slate-700 mb-1.5">Описание заказа</label>
                 <textarea
                   value={description}
-                  maxLength={500}
+                  maxLength={ORDER_DESCRIPTION_MAX_LENGTH}
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full min-h-[140px] px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none resize-y"
                   placeholder="Подробно опишите задачу"
                 />
-                <p className="text-xs text-slate-500 mt-1">{description.length} / 500</p>
+                <p className="text-xs text-slate-500 mt-1">{description.length} / {ORDER_DESCRIPTION_MAX_LENGTH}</p>
               </div>
 
               <div>
@@ -573,6 +580,7 @@ export default function OrdersPage() {
             const buyerSettings = getSettings(order.createdBy.id);
             const buyerEmail = buyer?.email || order.createdBy.email;
             const buyerName = getProfileDisplayName(buyerEmail, buyerSettings);
+            const isLocked = isOrderLockedForOffers(order);
             return (
               <article key={order.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex items-start justify-between gap-3">
@@ -601,6 +609,11 @@ export default function OrdersPage() {
                 <div className="mt-3">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
                     <div className="min-w-0 sm:flex-1">
+                      {isLocked && (
+                        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs border border-emerald-200 mb-2">
+                          Покупатель нашел фрилансера
+                        </div>
+                      )}
                       {!!order.attachments.length && (
                         <div className="flex flex-wrap gap-2">
                           {order.attachments.map((file) =>
@@ -635,9 +648,10 @@ export default function OrdersPage() {
                     <button
                       type="button"
                       onClick={() => openProposalModal(order)}
-                      className="self-center sm:self-auto sm:ml-3 shrink-0 whitespace-nowrap px-4 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition-colors text-sm"
+                      disabled={isLocked}
+                      className="self-center sm:self-auto sm:ml-3 shrink-0 whitespace-nowrap px-4 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition-colors text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                     >
-                      Предложить услугу
+                      {isLocked ? 'Заказ занят' : 'Предложить услугу'}
                     </button>
                   </div>
 

@@ -18,6 +18,7 @@ import {
   FileText,
   LayoutGrid,
   MapPin,
+  ShieldCheck,
 } from 'lucide-react';
 import { CATEGORIES, FOOTER_PAGES, NAV_LINKS, PROJECTS } from '@/lib/index';
 import { springPresets } from '@/lib/motion';
@@ -336,10 +337,12 @@ interface AvatarMenuProps {
   onOpenProfile: () => void;
   onOpenSettings: () => void;
   onOpenHelp: () => void;
+  onOpenAdmin?: () => void;
+  isAdmin?: boolean;
   avatarSrc?: string;
 }
 
-function AvatarMenu({ isLoggedIn, role, onRoleChange, onLogout, onOpenProfile, onOpenSettings, onOpenHelp, avatarSrc }: AvatarMenuProps) {
+function AvatarMenu({ isLoggedIn, role, onRoleChange, onLogout, onOpenProfile, onOpenSettings, onOpenHelp, onOpenAdmin, isAdmin, avatarSrc }: AvatarMenuProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -405,6 +408,9 @@ function AvatarMenu({ isLoggedIn, role, onRoleChange, onLogout, onOpenProfile, o
             {[
               { icon: User, label: 'Профиль', onClick: onOpenProfile },
               { icon: Settings, label: 'Настройки', onClick: onOpenSettings },
+              ...(isAdmin
+                ? [{ icon: ShieldCheck, label: 'Админ панель', onClick: onOpenAdmin }]
+                : []),
               { icon: HelpCircle, label: 'Помощь', onClick: onOpenHelp },
             ].map(({ icon: Icon, label, onClick }) => (
               <button
@@ -412,7 +418,7 @@ function AvatarMenu({ isLoggedIn, role, onRoleChange, onLogout, onOpenProfile, o
                 className="w-full flex items-center gap-3 px-4 py-3 text-sm text-slate-600 hover:bg-slate-50 transition-colors"
                 onClick={() => {
                   setOpen(false);
-                  onClick();
+                  onClick?.();
                 }}
               >
                 <Icon className="w-4 h-4 text-slate-500" />
@@ -1005,6 +1011,8 @@ export default function Header() {
                       onOpenProfile={() => handleProtectedNavigation('/profile', 'Профиль')}
                       onOpenSettings={() => handleProtectedNavigation('/settings', 'Настройки')}
                       onOpenHelp={() => handleProtectedNavigation('/help', 'Помощь')}
+                      onOpenAdmin={() => handleProtectedNavigation('/admin', 'Админ панель')}
+                      isAdmin={user?.isAdmin}
                       avatarSrc={user ? getProfileAvatar(user.email, userSettings) : undefined}
                     />
                   </motion.div>

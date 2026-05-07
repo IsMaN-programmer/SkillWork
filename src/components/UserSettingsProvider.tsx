@@ -11,6 +11,10 @@ export interface UserSettings {
   specialty: string;
   bio: string;
   skills: string[];
+  cardNumber?: string;
+  cardHolder?: string;
+  ratingTotal?: number;
+  ratingCount?: number;
   nicknameChangedAt?: string;
   profileChangedAt?: string;
 }

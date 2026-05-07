@@ -16,6 +16,7 @@ export interface ChatMessage {
   createdAt: string;
   updatedAt?: string;
   isEdited?: boolean;
+  kind?: 'user' | 'system';
 }
 
 export interface ChatTypingState {
@@ -59,6 +60,7 @@ interface ChatContextType {
   presence: Record<string, string>;
   ensureConversation: (payload: EnsureConversationPayload) => ChatConversation;
   sendMessage: (conversationId: string, senderId: string, payload: SendMessagePayload) => ChatActionResult;
+  sendSystemMessage: (conversationId: string, text: string) => ChatActionResult;
   editMessage: (messageId: string, senderId: string, newText: string) => ChatActionResult;
   deleteMessage: (messageId: string, senderId: string) => ChatActionResult;
   toggleBlock: (conversationId: string, blockerId: string) => ChatActionResult;
@@ -139,6 +141,7 @@ function normalizeMessage(input: Partial<ChatMessage>): ChatMessage | null {
     createdAt: input.createdAt || new Date().toISOString(),
     updatedAt: input.updatedAt,
     isEdited: input.isEdited || false,
+    kind: input.kind === 'system' ? 'system' : 'user',
   };
 }
 
@@ -297,6 +300,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         dataUrl: file.dataUrl,
       })),
       createdAt: new Date().toISOString(),
+      kind: 'user',
     };
 
     const now = new Date().toISOString();
@@ -309,6 +313,43 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
                 ...item,
                 lastMessageAt: now,
                 typing: item.typing.filter((state) => state.userId !== senderId),
+              }
+            : item
+        )
+        .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
+    );
+
+    return { ok: true };
+  };
+
+  const sendSystemMessage = (conversationId: string, text: string): ChatActionResult => {
+    const conversation = conversations.find((item) => item.id === conversationId);
+    if (!conversation) return { ok: false, error: 'Диалог не найден.' };
+
+    const trimmedText = text.trim();
+    if (!trimmedText) {
+      return { ok: false, error: 'Сообщение не может быть пустым.' };
+    }
+
+    const message: ChatMessage = {
+      id: crypto.randomUUID(),
+      conversationId,
+      senderId: 'system',
+      text: trimmedText,
+      attachments: [],
+      createdAt: new Date().toISOString(),
+      kind: 'system',
+    };
+
+    const now = new Date().toISOString();
+    setMessages((prev) => [...prev, message]);
+    setConversations((prev) =>
+      prev
+        .map((item) =>
+          item.id === conversationId
+            ? {
+                ...item,
+                lastMessageAt: now,
               }
             : item
         )
@@ -447,6 +488,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       presence,
       ensureConversation,
       sendMessage,
+      sendSystemMessage,
       editMessage,
       deleteMessage,
       toggleBlock,

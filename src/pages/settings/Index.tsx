@@ -40,6 +40,8 @@ export default function SettingsPage() {
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarRemoved, setAvatarRemoved] = useState(false);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
+  const [cardNumber, setCardNumber] = useState('');
+  const [cardHolder, setCardHolder] = useState('');
 
   useEffect(() => {
     if (user && userSettings) {
@@ -51,6 +53,8 @@ export default function SettingsPage() {
       setSpecialty(userSettings.specialty || '');
       setBio(userSettings.bio || '');
       setSkills(userSettings.skills || []);
+      setCardNumber(userSettings.cardNumber || '');
+      setCardHolder(userSettings.cardHolder || '');
       setAvatarRemoved(false);
       setAvatarFile(null);
     } else if (user && !userSettings) {
@@ -68,9 +72,20 @@ export default function SettingsPage() {
         specialty: '',
         bio: '',
         skills: [],
+        cardNumber: '',
+        cardHolder: '',
+        ratingTotal: 0,
+        ratingCount: 0,
       });
     }
   }, [user, userSettings]);
+
+  const formatCardNumber = (value: string) => {
+    const digits = value.replace(/\D/g, '').slice(0, 16);
+    return digits.replace(/(\d{4})/g, '$1 ').trim();
+  };
+
+  const normalizeCardNumber = (value: string) => value.replace(/\D/g, '').slice(0, 16);
 
   useEffect(() => {
     if (!avatarFile) {
@@ -189,6 +204,28 @@ export default function SettingsPage() {
     }
 
     toast.success('Профиль обновлен.');
+  };
+
+  const handleSavePayment = () => {
+    if (!user) return;
+
+    const normalizedCard = normalizeCardNumber(cardNumber);
+    if (!normalizedCard || normalizedCard.length !== 16) {
+      toast.error('Введите полный номер карты (16 цифр).');
+      return;
+    }
+
+    const result = updateSettings(user.id, {
+      cardNumber: normalizedCard,
+      cardHolder: cardHolder.trim(),
+    });
+
+    if (result.ok === false) {
+      toast.error(result.error);
+      return;
+    }
+
+    toast.success('Платежные данные сохранены.');
   };
 
   const handleDeleteAccount = () => {
@@ -551,9 +588,48 @@ export default function SettingsPage() {
           )}
 
           {activeTab === 'payment' && (
-            <div>
-              <h2 className="text-xl font-semibold text-slate-900 mb-4">Оплата</h2>
-              <p className="text-slate-600">Настройки оплаты будут доступны в следующем обновлении.</p>
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-xl font-semibold text-slate-900 mb-2">Оплата и карта</h2>
+                <p className="text-slate-600">
+                  Укажите карту для оплаты и получения выплат. Без карты нельзя составить договор.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-2">Номер карты</label>
+                <input
+                  type="text"
+                  value={formatCardNumber(cardNumber)}
+                  onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
+                  placeholder="0000 0000 0000 0000"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
+                />
+                <p className="text-xs text-slate-500 mt-1">Номер хранится локально на этом устройстве.</p>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-2">Держатель карты (необязательно)</label>
+                <input
+                  type="text"
+                  value={cardHolder}
+                  onChange={(e) => setCardHolder(e.target.value)}
+                  placeholder="ИМЯ ФАМИЛИЯ"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                <button
+                  onClick={handleSavePayment}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-sky-600 text-white hover:bg-sky-700 transition-colors font-medium"
+                >
+                  Сохранить
+                </button>
+                <div className="text-xs text-slate-500 sm:pt-2">
+                  Оплата подтверждается вручную администратором.
+                </div>
+              </div>
             </div>
           )}
 

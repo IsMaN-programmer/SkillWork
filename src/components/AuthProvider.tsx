@@ -9,6 +9,7 @@ type StoredUser = {
   password: string;
   createdAt: string;
   role: UserRole;
+  isAdmin?: boolean;
 };
 
 export type AuthUser = Omit<StoredUser, 'password'>;
@@ -35,6 +36,9 @@ interface AuthContextType {
 
 const USERS_KEY = 'skillwork.local.users';
 const SESSION_KEY = 'skillwork.local.session';
+const ADMIN_EMAIL = 'admin@gmail.com';
+const LEGACY_ADMIN_EMAIL = 'sr.racer77@gmail.com';
+const ADMIN_PASSWORD = '55895126@a';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -48,6 +52,7 @@ function toAuthUser(user: StoredUser): AuthUser {
     email: user.email,
     createdAt: user.createdAt,
     role: user.role,
+    isAdmin: user.isAdmin === true,
   };
 }
 
@@ -65,6 +70,7 @@ function readUsers(): StoredUser[] {
         password: item.password as string,
         createdAt: (item.createdAt as string) || new Date().toISOString(),
         role: item.role === 'freelancer' ? 'freelancer' : 'buyer',
+        isAdmin: item.isAdmin === true,
       }));
   } catch {
     return [];
@@ -129,6 +135,59 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(() => readSession(readUsers()));
 
   useEffect(() => {
+    const normalizedAdmin = normalizeEmail(ADMIN_EMAIL);
+    const normalizedLegacyAdmin = normalizeEmail(LEGACY_ADMIN_EMAIL);
+    setUsers((prev) => {
+      const currentAdminIndex = prev.findIndex((item) => item.email === normalizedAdmin);
+      const legacyAdminIndex = prev.findIndex((item) => item.email === normalizedLegacyAdmin && item.isAdmin === true);
+
+      if (currentAdminIndex !== -1) {
+        let changed = false;
+        const next = [...prev];
+        const currentAdmin = next[currentAdminIndex];
+        if (!currentAdmin.isAdmin || currentAdmin.password !== ADMIN_PASSWORD || currentAdmin.role !== 'buyer') {
+          next[currentAdminIndex] = {
+            ...currentAdmin,
+            password: ADMIN_PASSWORD,
+            role: 'buyer',
+            isAdmin: true,
+          };
+          changed = true;
+        }
+        if (legacyAdminIndex !== -1 && legacyAdminIndex !== currentAdminIndex) {
+          next.splice(legacyAdminIndex, 1);
+          changed = true;
+        }
+        return changed ? next : prev;
+      }
+
+      if (legacyAdminIndex !== -1) {
+        const next = [...prev];
+        next[legacyAdminIndex] = {
+          ...next[legacyAdminIndex],
+          email: normalizedAdmin,
+          password: ADMIN_PASSWORD,
+          role: 'buyer',
+          isAdmin: true,
+        };
+        return next;
+      }
+
+      return [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          email: normalizedAdmin,
+          password: ADMIN_PASSWORD,
+          createdAt: new Date().toISOString(),
+          role: 'buyer',
+          isAdmin: true,
+        },
+      ];
+    });
+  }, []);
+
+  useEffect(() => {
     writeUsers(users);
   }, [users]);
 
@@ -173,6 +232,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password,
       createdAt: new Date().toISOString(),
       role: 'buyer',
+      isAdmin: false,
     };
 
     setUsers((prev) => [...prev, created]);

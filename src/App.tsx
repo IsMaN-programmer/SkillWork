@@ -21,6 +21,7 @@ import PortfolioPage from "./pages/portfolio/Index";
 import SettingsPage from "./pages/settings/Index";
 import ProfilePage from "./pages/profile/Index";
 import InfoPage from "./pages/info/Index";
+import AdminPage from "./pages/admin/Index";
 
 const queryClient = new QueryClient();
 
@@ -48,6 +49,7 @@ const App = () => (
                         <Route path="/profile/:userId" element={<ProfilePage />} />
                         <Route path="/settings" element={<SettingsPage />} />
                         <Route path="/info/:slug" element={<InfoPage />} />
+                        <Route path="/admin" element={<AdminPage />} />
                         <Route
                           path="/help"
                           element={<SectionPage title="Помощь" description="Справка и ответы на основные вопросы." />}

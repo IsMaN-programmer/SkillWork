@@ -13,6 +13,13 @@ export function getProfileDisplayName(email: string, settings?: UserSettings | n
   return settings?.nickname || getDisplayName(email);
 }
 
+export function getProfileRating(settings?: UserSettings | null): number {
+  const total = settings?.ratingTotal ?? 0;
+  const count = settings?.ratingCount ?? 0;
+  if (count <= 0) return 4.5;
+  return Math.min(5, Math.max(1, total / count));
+}
+
 function hashString(value: string): number {
   let hash = 0;
   for (let i = 0; i < value.length; i += 1) {

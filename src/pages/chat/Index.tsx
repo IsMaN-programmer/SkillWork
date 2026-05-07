@@ -1,9 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Ban, ChevronLeft, MoreVertical, Paperclip, SendHorizontal, ShieldCheck } from 'lucide-react';
+import {
+  AlertTriangle,
+  Ban,
+  ChevronLeft,
+  CreditCard,
+  FileText,
+  MoreVertical,
+  Paperclip,
+  SendHorizontal,
+  ShieldCheck,
+  Star,
+  UploadCloud,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/components/AuthProvider';
-import { useOrders } from '@/components/OrdersProvider';
+import { type DealContract, type DealSource, type OfferDurationUnit, useOrders } from '@/components/OrdersProvider';
 import { useChat } from '@/components/ChatProvider';
 import { useUserSettings } from '@/components/UserSettingsProvider';
 import { getProfileAvatar, getProfileDisplayName } from '@/lib/userProfile';
@@ -31,6 +44,67 @@ function formatLastSeen(value?: string): string {
   return `был онлайн ${hours} ч назад`;
 }
 
+function formatPrice(value: number): string {
+  return `${value.toLocaleString('ru-RU')} сум`;
+}
+
+function plural(value: number, one: string, few: string, many: string): string {
+  const n = Math.abs(value) % 100;
+  const n1 = n % 10;
+  if (n > 10 && n < 20) return many;
+  if (n1 > 1 && n1 < 5) return few;
+  if (n1 === 1) return one;
+  return many;
+}
+
+function formatDuration(value: number, unit: OfferDurationUnit): string {
+  if (!Number.isFinite(value) || value <= 0) return 'Не указан';
+
+  if (unit === 'week') {
+    return `${value} ${plural(value, 'неделя', 'недели', 'недель')}`;
+  }
+
+  if (unit === 'month') {
+    return `${value} ${plural(value, 'месяц', 'месяца', 'месяцев')}`;
+  }
+
+  return `${value} ${plural(value, 'день', 'дня', 'дней')}`;
+}
+
+function formatCardNumber(value?: string): string {
+  if (!value) return 'Не указана';
+  return value.replace(/\D/g, '').replace(/(\d{4})/g, '$1 ').trim();
+}
+
+function calculatePayout(value: number): number {
+  return Math.max(0, Math.floor(value * 0.9));
+}
+
+function formatDealPhase(phase?: string): string {
+  switch (phase) {
+    case 'draft':
+      return 'Черновик договора';
+    case 'sent':
+      return 'Договор отправлен';
+    case 'accepted':
+      return 'Договор принят';
+    case 'payment_submitted':
+      return 'Оплата на проверке';
+    case 'payment_confirmed':
+      return 'Оплата подтверждена';
+    case 'delivered':
+      return 'Работа отправлена';
+    case 'completed':
+      return 'Заказ завершен';
+    case 'cancel_requested':
+      return 'Запрошена отмена';
+    case 'cancelled':
+      return 'Заказ отменен';
+    default:
+      return '—';
+  }
+}
+
 function readFileAsDataUrl(file: File): Promise<string | undefined> {
   return new Promise((resolve) => {
     const reader = new FileReader();
@@ -40,11 +114,40 @@ function readFileAsDataUrl(file: File): Promise<string | undefined> {
   });
 }
 
+const CONTRACT_SENT_SYSTEM_TEXT = 'Фрилансер отправил договор на проверку.';
+const DELIVERY_SENT_SYSTEM_TEXT = 'Фрилансер отправил окончательную работу.';
+const BUYER_CANCEL_REQUEST_SYSTEM_TEXT = 'Покупатель предложил отменить заказ.';
+const FREELANCER_CANCEL_REQUEST_SYSTEM_TEXT = 'Фрилансер предложил отменить заказ.';
+
 export default function ChatPage() {
   const { user, isLoggedIn, getUserById } = useAuth();
-  const { orders } = useOrders();
-  const { getSettings } = useUserSettings();
-  const { conversations, messages, presence, ensureConversation, sendMessage, editMessage, deleteMessage, toggleBlock, setTyping, heartbeat } = useChat();
+  const {
+    orders,
+    requestContract,
+    sendContract,
+    requestContractChange,
+    acceptContract,
+    submitPayment,
+    submitDelivery,
+    completeDeal,
+    requestCancel,
+    respondCancel,
+    addReview,
+  } = useOrders();
+  const { getSettings, updateSettings } = useUserSettings();
+  const {
+    conversations,
+    messages,
+    presence,
+    ensureConversation,
+    sendMessage,
+    sendSystemMessage,
+    editMessage,
+    deleteMessage,
+    toggleBlock,
+    setTyping,
+    heartbeat,
+  } = useChat();
   const [searchParams] = useSearchParams();
 
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
@@ -55,6 +158,23 @@ export default function ChatPage() {
   const [editingText, setEditingText] = useState('');
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
   const [showMobileConversationList, setShowMobileConversationList] = useState(false);
+  const [showContractModal, setShowContractModal] = useState(false);
+  const [showContractReadModal, setShowContractReadModal] = useState(false);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showDeliveryModal, setShowDeliveryModal] = useState(false);
+  const [showCancelConfirmModal, setShowCancelConfirmModal] = useState(false);
+  const [showReviewModal, setShowReviewModal] = useState(false);
+  const [reviewRating, setReviewRating] = useState(0);
+  const [contractSource, setContractSource] = useState<DealSource>('existing');
+  const [contractTitle, setContractTitle] = useState('');
+  const [contractDescription, setContractDescription] = useState('');
+  const [contractOfferDescription, setContractOfferDescription] = useState('');
+  const [contractPrice, setContractPrice] = useState('');
+  const [contractDurationValue, setContractDurationValue] = useState('1');
+  const [contractDurationUnit, setContractDurationUnit] = useState<OfferDurationUnit>('day');
+  const [deliveryNote, setDeliveryNote] = useState('');
+  const [deliveryLink, setDeliveryLink] = useState('');
+  const [deliveryFiles, setDeliveryFiles] = useState<File[]>([]);
 
   const menuRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -87,6 +207,35 @@ export default function ChatPage() {
     const order = orders.find((item) => item.id === orderId);
     if (!order) return;
 
+    if (user.isAdmin === true) {
+      if (withUserId === user.id) return;
+      
+      // Определяем, кто является покупателем и фрилансером в сделке
+      const deal = order.deal;
+      if (!deal) return;
+      
+      const buyerId = deal.buyerId;
+      const freelancerId = deal.freelancerId;
+      
+      // Проверяем, что withUserId соответствует одному из участников сделки
+      if (withUserId !== buyerId && withUserId !== freelancerId) return;
+      
+      const buyerEmail = order.createdBy.email;
+      const freelancerEmail = order.offers.find((offer) => offer.userId === freelancerId)?.userEmail || 'freelancer@local';
+
+      const conversation = ensureConversation({
+        orderId: order.id,
+        orderTitle: order.title,
+        buyerId,
+        buyerEmail,
+        freelancerId,
+        freelancerEmail,
+      });
+
+      setSelectedConversationId(conversation.id);
+      return;
+    }
+
     const buyerId = order.createdBy.id;
     const buyerEmail = order.createdBy.email;
 
@@ -111,7 +260,7 @@ export default function ChatPage() {
     });
 
     setSelectedConversationId(conversation.id);
-  }, [searchParams, orders, user, ensureConversation]);
+  }, [searchParams, orders, user, ensureConversation, getUserById]);
 
   const userConversations = useMemo(() => {
     if (!user) return [];
@@ -119,6 +268,12 @@ export default function ChatPage() {
     return conversations
       .filter((item) => {
         const isParticipant = item.buyerId === user.id || item.freelancerId === user.id;
+        
+        // Администратор видит чаты, в которых он отправил хотя бы одно сообщение
+        if (user.isAdmin === true && !isParticipant) {
+          return messages.some((message) => message.conversationId === item.id && message.senderId === user.id);
+        }
+        
         if (!isParticipant) return false;
 
         // Freelancer sees buyer chat only after first buyer message in that dialog.
@@ -135,6 +290,10 @@ export default function ChatPage() {
 
   useEffect(() => {
     if (!userConversations.length) {
+      // Для администратора не сбрасываем selectedConversationId
+      if (user?.isAdmin === true && selectedConversationId) {
+        return;
+      }
       setSelectedConversationId(null);
       setShowMobileConversationList(false);
       return;
@@ -145,10 +304,18 @@ export default function ChatPage() {
       return;
     }
 
+    // Для администратора не сбрасываем выбор, если чат существует в conversations
+    if (user?.isAdmin === true) {
+      const existsInAllConversations = conversations.some((item) => item.id === selectedConversationId);
+      if (existsInAllConversations) {
+        return;
+      }
+    }
+
     if (!userConversations.some((item) => item.id === selectedConversationId)) {
       setSelectedConversationId(userConversations[0].id);
     }
-  }, [selectedConversationId, userConversations]);
+  }, [selectedConversationId, userConversations, user, conversations]);
 
   const openConversation = (conversationId: string) => {
     setSelectedConversationId(conversationId);
@@ -156,8 +323,19 @@ export default function ChatPage() {
   };
 
   const selectedConversation = useMemo(
-    () => userConversations.find((item) => item.id === selectedConversationId) ?? null,
-    [userConversations, selectedConversationId]
+    () => {
+      // Сначала ищем в userConversations
+      const found = userConversations.find((item) => item.id === selectedConversationId);
+      if (found) return found;
+      
+      // Если не найден и пользователь администратор, ищем во всех conversations
+      if (user?.isAdmin === true) {
+        return conversations.find((item) => item.id === selectedConversationId) ?? null;
+      }
+      
+      return null;
+    },
+    [userConversations, selectedConversationId, user, conversations]
   );
 
   const conversationMessages = useMemo(() => {
@@ -182,8 +360,15 @@ export default function ChatPage() {
 
   const counterpartId = useMemo(() => {
     if (!selectedConversation || !user) return null;
+    
+    // Для администратора используем параметр 'with' из URL
+    if (user.isAdmin === true) {
+      const withUserId = searchParams.get('with');
+      return withUserId || null;
+    }
+    
     return selectedConversation.buyerId === user.id ? selectedConversation.freelancerId : selectedConversation.buyerId;
-  }, [selectedConversation, user]);
+  }, [selectedConversation, user, searchParams]);
 
   const counterpartEmail = useMemo(() => {
     if (!selectedConversation || !user) return '';
@@ -203,6 +388,81 @@ export default function ChatPage() {
     if (!typing) return false;
     return Date.now() - new Date(typing.updatedAt).getTime() < 5000;
   }, [selectedConversation, counterpartId]);
+
+  const selectedOrder = useMemo(
+    () => orders.find((order) => order.id === selectedConversation?.orderId) ?? null,
+    [orders, selectedConversation?.orderId]
+  );
+
+  const deal = selectedOrder?.deal;
+  const isAdminUser = user?.isAdmin === true;
+  const isBuyer = !!user && selectedConversation?.buyerId === user.id;
+  const isFreelancer = !!user && selectedConversation?.freelancerId === user.id;
+  const buyerSettings = selectedConversation ? getSettings(selectedConversation.buyerId) : null;
+  const freelancerSettings = selectedConversation ? getSettings(selectedConversation.freelancerId) : null;
+  const buyerHasCard = !!buyerSettings?.cardNumber;
+  const freelancerHasCard = !!freelancerSettings?.cardNumber;
+
+  const freelancerOffer = useMemo(() => {
+    if (!selectedOrder || !selectedConversation) return null;
+    return selectedOrder.offers.find((offer) => offer.userId === selectedConversation.freelancerId) ?? null;
+  }, [selectedOrder, selectedConversation]);
+
+  const canRestartAfterSettlement = deal?.phase === 'completed' && !!deal?.admin?.payoutConfirmedAt;
+  const canRestartAfterRefund = deal?.phase === 'cancelled' && !!deal?.admin?.refundConfirmedAt;
+  const buyerAccepted = !!deal?.acceptedBy?.includes(deal.buyerId);
+  const freelancerAccepted = !!deal?.acceptedBy?.includes(deal.freelancerId);
+  const canRequestContract =
+    !!selectedOrder &&
+    isBuyer &&
+    !isAdminUser &&
+    (!deal || canRestartAfterSettlement || canRestartAfterRefund);
+  const canComposeContract =
+    !!selectedOrder &&
+    isFreelancer &&
+    !isAdminUser &&
+    (deal?.phase === 'draft' || canRestartAfterSettlement || canRestartAfterRefund);
+  const canReadContract =
+    !isAdminUser &&
+    !!deal?.contract &&
+    ['sent', 'accepted', 'payment_submitted', 'payment_confirmed', 'delivered', 'completed', 'cancel_requested'].includes(deal.phase);
+  const canAcceptContract = !isAdminUser && (deal?.phase === 'sent' || deal?.phase === 'accepted');
+  const canOrder =
+    !isAdminUser &&
+    isBuyer &&
+    !!deal?.contract &&
+    buyerAccepted &&
+    freelancerAccepted &&
+    (deal.phase === 'sent' || deal.phase === 'accepted');
+  const canSubmitDelivery = !isAdminUser && isFreelancer && deal?.phase === 'payment_confirmed';
+  const canCompleteOrder = !isAdminUser && isBuyer && deal?.phase === 'delivered';
+  const canRequestCancel =
+    !isAdminUser && (isBuyer || isFreelancer) && (deal?.phase === 'payment_confirmed' || deal?.phase === 'delivered');
+  const cancelRequestedByMe = !isAdminUser && deal?.phase === 'cancel_requested' && deal?.cancel?.requestedBy === user?.id;
+  const canRespondCancel = !isAdminUser && deal?.phase === 'cancel_requested' && deal?.cancel?.requestedBy !== user?.id;
+  const latestContractSentMessageId = useMemo(() => {
+    if (!deal?.contract) return null;
+    const sentMessages = conversationMessages.filter(
+      (message) => message.kind === 'system' && message.text === CONTRACT_SENT_SYSTEM_TEXT
+    );
+    return sentMessages.length > 0 ? sentMessages[sentMessages.length - 1].id : null;
+  }, [conversationMessages, deal?.contract]);
+  const latestDeliverySentMessageId = useMemo(() => {
+    if (!deal?.delivery) return null;
+    const sentMessages = conversationMessages.filter(
+      (message) => message.kind === 'system' && message.text === DELIVERY_SENT_SYSTEM_TEXT
+    );
+    return sentMessages.length > 0 ? sentMessages[sentMessages.length - 1].id : null;
+  }, [conversationMessages, deal?.delivery]);
+  const latestCancelRequestMessageId = useMemo(() => {
+    if (!canRespondCancel) return null;
+    const sentMessages = conversationMessages.filter(
+      (message) =>
+        message.kind === 'system' &&
+        (message.text === BUYER_CANCEL_REQUEST_SYSTEM_TEXT || message.text === FREELANCER_CANCEL_REQUEST_SYSTEM_TEXT)
+    );
+    return sentMessages.length > 0 ? sentMessages[sentMessages.length - 1].id : null;
+  }, [canRespondCancel, conversationMessages]);
 
   const blockedByMe = !!(selectedConversation && user && selectedConversation.blockedBy.includes(user.id));
   const blockedByOther = !!(
@@ -233,6 +493,22 @@ export default function ChatPage() {
     if (!messagesRef.current) return;
     messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
   }, [conversationMessages.length, selectedConversationId]);
+
+  // Автоматически показываем модальное окно оценки после подтверждения выплаты администратором
+  useEffect(() => {
+    if (!user || !deal || isAdminUser) return;
+    
+    // Проверяем, что выплата подтверждена администратором
+    const payoutConfirmed = deal.phase === 'completed' && !!deal.admin?.payoutConfirmedAt;
+    if (!payoutConfirmed) return;
+    
+    // Проверяем, оставил ли текущий пользователь уже отзыв
+    const hasReviewed = deal.reviews?.some((review) => review.reviewerId === user.id);
+    if (hasReviewed) return;
+    
+    // Показываем модальное окно оценки
+    setShowReviewModal(true);
+  }, [deal, user, isAdminUser]);
 
   const handleSend = async () => {
     if (!user || !selectedConversation) return;
@@ -311,6 +587,230 @@ export default function ChatPage() {
     toast.success('Сообщение удалено.');
   };
 
+  const prefillContractForm = (source: DealSource, existing?: DealContract | null) => {
+    if (!selectedOrder) return;
+
+    if (existing) {
+      setContractSource(existing.source);
+      setContractTitle(existing.title);
+      setContractDescription(existing.description);
+      setContractOfferDescription(existing.offerDescription);
+      setContractPrice(String(existing.price));
+      setContractDurationValue(String(existing.durationValue));
+      setContractDurationUnit(existing.durationUnit);
+      return;
+    }
+
+    if (source === 'existing' && selectedOrder) {
+      const offer = freelancerOffer;
+      setContractSource('existing');
+      setContractTitle(selectedOrder.title);
+      setContractDescription(selectedOrder.description);
+      setContractOfferDescription(offer?.description || '');
+      const basePrice = selectedOrder.priceType === 'final'
+        ? selectedOrder.price
+        : offer?.price || selectedOrder.price;
+      setContractPrice(String(basePrice));
+      setContractDurationValue(String(offer?.durationValue || 1));
+      setContractDurationUnit(offer?.durationUnit || 'day');
+      return;
+    }
+
+    setContractSource('new');
+    setContractTitle('');
+    setContractDescription('');
+    setContractOfferDescription('');
+    setContractPrice('');
+    setContractDurationValue('1');
+    setContractDurationUnit('day');
+  };
+
+  const openContractComposer = () => {
+    if (!selectedOrder || !selectedConversation || !user) return;
+    if (!buyerHasCard || !freelancerHasCard) {
+      toast.error('Чтобы составить договор, обе стороны должны указать карту в настройках.');
+      return;
+    }
+
+    const existingContract = deal?.contract || null;
+    const defaultSource: DealSource = freelancerOffer ? 'existing' : 'new';
+    const source = existingContract?.source || defaultSource;
+    prefillContractForm(source, existingContract);
+    setShowContractModal(true);
+  };
+
+  const handleRequestContract = () => {
+    if (!selectedOrder || !selectedConversation || !user) return;
+    if (!buyerHasCard || !freelancerHasCard) {
+      toast.error('Чтобы составить договор, обе стороны должны указать карту в настройках.');
+      return;
+    }
+
+    const result = requestContract(selectedOrder.id, user.id, selectedConversation.freelancerId);
+    if (result.ok === false) {
+      toast.error(result.error);
+      return;
+    }
+
+    sendSystemMessage(selectedConversation.id, 'Покупатель хочет составить договор. Нажмите «Составить договор», чтобы заполнить данные.');
+    toast.success('Запрос на договор отправлен.');
+  };
+
+  const handleSendContract = () => {
+    if (!selectedOrder || !selectedConversation || !user) return;
+    if (!buyerHasCard || !freelancerHasCard) {
+      toast.error('Чтобы отправить договор, обе стороны должны указать карту в настройках.');
+      return;
+    }
+
+    const priceValue = Number(contractPrice);
+    if (!contractTitle.trim() || !contractDescription.trim()) {
+      toast.error('Заполните название и описание договора.');
+      return;
+    }
+    if (!Number.isFinite(priceValue) || priceValue <= 0) {
+      toast.error('Укажите корректную сумму.');
+      return;
+    }
+
+    const durationValue = Math.floor(Number(contractDurationValue));
+    if (!Number.isFinite(durationValue) || durationValue <= 0) {
+      toast.error('Укажите срок выполнения.');
+      return;
+    }
+
+    const contract: DealContract = {
+      source: contractSource,
+      title: contractTitle.trim(),
+      description: contractDescription.trim(),
+      offerDescription: contractOfferDescription.trim(),
+      price: Math.floor(priceValue),
+      priceType: contractSource === 'existing' ? selectedOrder.priceType : 'final',
+      durationValue,
+      durationUnit: contractDurationUnit,
+      commissionRate: 0.1,
+      createdAt: new Date().toISOString(),
+      createdBy: user.id,
+    };
+
+    const result = sendContract(selectedOrder.id, user.id, contract);
+    if (result.ok === false) {
+      toast.error(result.error);
+      return;
+    }
+
+    sendSystemMessage(selectedConversation.id, CONTRACT_SENT_SYSTEM_TEXT);
+    toast.success('Договор отправлен.');
+    setShowContractModal(false);
+  };
+
+  const handleAcceptContract = () => {
+    if (!selectedOrder || !user || !selectedConversation) return;
+    const result = acceptContract(selectedOrder.id, user.id);
+    if (result.ok === false) {
+      toast.error(result.error);
+      return;
+    }
+    sendSystemMessage(selectedConversation.id, isBuyer ? 'Покупатель принял договор.' : 'Фрилансер принял договор.');
+    toast.success('Договор принят.');
+    setShowContractReadModal(false);
+  };
+
+  const handleRequestChange = () => {
+    if (!selectedOrder || !user || !selectedConversation) return;
+    const result = requestContractChange(selectedOrder.id, user.id);
+    if (result.ok === false) {
+      toast.error(result.error);
+      return;
+    }
+    sendSystemMessage(selectedConversation.id, isBuyer ? 'Покупатель просит изменить договор.' : 'Фрилансер просит изменить договор.');
+    toast.success('Запрос на изменение отправлен.');
+    setShowContractReadModal(false);
+  };
+
+  const handleSubmitPayment = () => {
+    if (!selectedOrder || !user || !selectedConversation) return;
+    const result = submitPayment(selectedOrder.id, user.id);
+    if (result.ok === false) {
+      toast.error(result.error);
+      return;
+    }
+    sendSystemMessage(selectedConversation.id, 'Покупатель отправил оплату на проверку.');
+    toast.success('Оплата отправлена на проверку.');
+    setShowPaymentModal(false);
+  };
+
+  const handleSubmitDelivery = async () => {
+    if (!selectedOrder || !user || !selectedConversation) return;
+    const attachments = await Promise.all(
+      deliveryFiles.map(async (file) => ({
+        id: crypto.randomUUID(),
+        name: file.name,
+        size: file.size,
+        dataUrl: await readFileAsDataUrl(file),
+      }))
+    );
+
+    const result = submitDelivery(selectedOrder.id, user.id, {
+      attachments,
+      note: deliveryNote.trim() || undefined,
+      link: deliveryLink.trim() || undefined,
+      submittedAt: new Date().toISOString(),
+    });
+
+    if (result.ok === false) {
+      toast.error(result.error);
+      return;
+    }
+
+    sendSystemMessage(selectedConversation.id, DELIVERY_SENT_SYSTEM_TEXT);
+    toast.success('Работа отправлена.');
+    setShowDeliveryModal(false);
+    setDeliveryNote('');
+    setDeliveryLink('');
+    setDeliveryFiles([]);
+  };
+
+  const handleCompleteOrder = () => {
+    if (!selectedOrder || !user || !selectedConversation) return;
+    const result = completeDeal(selectedOrder.id, user.id);
+    if (result.ok === false) {
+      toast.error(result.error);
+      return;
+    }
+    sendSystemMessage(selectedConversation.id, 'Покупатель завершил заказ.');
+    toast.success('Заказ завершен. Администратор проверит выплату, после чего вы сможете оставить отзыв.');
+  };
+
+  const handleRequestCancel = () => {
+    if (!selectedOrder || !user || !selectedConversation) return;
+    const result = requestCancel(selectedOrder.id, user.id);
+    if (result.ok === false) {
+      toast.error(result.error);
+      return;
+    }
+    const systemText = isBuyer ? BUYER_CANCEL_REQUEST_SYSTEM_TEXT : FREELANCER_CANCEL_REQUEST_SYSTEM_TEXT;
+    sendSystemMessage(selectedConversation.id, systemText);
+    toast.success('Запрос на отмену отправлен.');
+    setShowCancelConfirmModal(false);
+  };
+
+  const handleRespondCancel = (accept: boolean) => {
+    if (!selectedOrder || !user || !selectedConversation) return;
+    const result = respondCancel(selectedOrder.id, user.id, accept);
+    if (result.ok === false) {
+      toast.error(result.error);
+      return;
+    }
+    if (accept) {
+      sendSystemMessage(selectedConversation.id, 'Отмена заказа согласована. Ожидаем подтверждения возврата от администратора.');
+      toast.success('Отмена согласована.');
+    } else {
+      sendSystemMessage(selectedConversation.id, 'Запрос на отмену отклонен. Работа продолжается.');
+      toast.success('Запрос на отмену отклонен.');
+    }
+  };
+
   if (!isLoggedIn || !user) {
     return (
       <div className="min-h-screen bg-background text-foreground pt-20 px-6 pb-10">
@@ -329,7 +829,8 @@ export default function ChatPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground md:pt-20 md:px-6 md:pb-10 pt-16 md:h-screen md:overflow-hidden">
+    <>
+      <div className="min-h-screen bg-background text-foreground md:pt-20 md:px-6 md:pb-10 pt-16 md:h-screen md:overflow-hidden">
       <div className="max-w-[1440px] mx-auto md:h-[calc(100vh-7rem)] h-[calc(100vh-4rem)] min-h-[560px] md:rounded-2xl md:border md:border-slate-200 md:bg-white md:shadow-sm overflow-hidden dark:border-slate-700 dark:bg-slate-950/95 dark:shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
         <div className="h-full grid grid-cols-1 md:grid-cols-[320px_1fr]">
           <aside className={`border-r border-slate-200 h-full flex flex-col bg-white dark:bg-slate-950 dark:border-slate-700 ${
@@ -423,6 +924,34 @@ export default function ChatPage() {
                         {isCounterpartTyping ? 'печатает...' : formatLastSeen(counterpartLastSeen)}
                       </p>
                       <p className="text-xs text-slate-500 truncate mt-0.5 dark:text-slate-400">Заказ: {selectedConversation.orderTitle}</p>
+                      {selectedOrder && (
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                          {canRequestContract && (
+                            <button
+                              type="button"
+                              onClick={handleRequestContract}
+                              className="text-[11px] text-sky-700 hover:text-sky-800 underline underline-offset-2"
+                            >
+                              Составить договор
+                            </button>
+                          )}
+                          {canComposeContract && (
+                            <button
+                              type="button"
+                              onClick={openContractComposer}
+                              className="text-[11px] text-sky-700 hover:text-sky-800 underline underline-offset-2"
+                            >
+                              Составить договор
+                            </button>
+                          )}
+                          {!canRequestContract && !canComposeContract && deal?.contract && (
+                            <span className="text-[11px] text-slate-500">Договор: {formatDealPhase(deal.phase)}</span>
+                          )}
+                          {isBuyer && deal?.phase === 'draft' && !deal?.contract && (
+                            <span className="text-[11px] text-amber-600">Ожидаем договор от фрилансера</span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -470,6 +999,148 @@ export default function ChatPage() {
                   )}
 
                   {conversationMessages.map((message) => {
+                    if (message.kind === 'system') {
+                      const showContractCard =
+                        !!deal?.contract && message.id === latestContractSentMessageId;
+                      const showDeliveryCard =
+                        !!deal?.delivery && message.id === latestDeliverySentMessageId;
+                      const showCancelResponseCard =
+                        canRespondCancel && message.id === latestCancelRequestMessageId;
+                      return (
+                        <div key={message.id} className="space-y-2">
+                          <div className="flex justify-center">
+                            <div className="px-4 py-2 rounded-full bg-slate-200 text-slate-700 text-xs dark:bg-slate-800 dark:text-slate-200">
+                              {message.text}
+                            </div>
+                          </div>
+
+                          {showContractCard && deal?.contract && (
+                            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-950">
+                              <div className="flex items-start justify-between gap-3">
+                                <div>
+                                  <p className="text-xs uppercase tracking-wide text-slate-500">Договор</p>
+                                  <p className="text-sm font-semibold text-slate-900 mt-1 dark:text-slate-100">{deal.contract.title}</p>
+                                  <p className="text-xs text-slate-500 mt-1">Статус: {formatDealPhase(deal.phase)}</p>
+                                </div>
+                                <div className="text-right">
+                                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{formatPrice(deal.contract.price)}</p>
+                                  <p className="text-xs text-slate-500">Срок: {formatDuration(deal.contract.durationValue, deal.contract.durationUnit)}</p>
+                                </div>
+                              </div>
+
+                              <div className="mt-3 text-xs text-slate-600 dark:text-slate-300">
+                                Комиссия 10%: фрилансер получит {formatPrice(calculatePayout(deal.contract.price))}
+                              </div>
+                              <div className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                                Подтверждение: Покупатель {buyerAccepted ? '✓' : '○'} · Фрилансер {freelancerAccepted ? '✓' : '○'}
+                              </div>
+
+                              <div className="mt-4 flex flex-wrap gap-2">
+                                {canReadContract && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowContractReadModal(true)}
+                                    className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm hover:bg-slate-50 dark:border-slate-700 dark:text-slate-100 dark:hover:bg-slate-900"
+                                  >
+                                    Прочитать
+                                  </button>
+                                )}
+                                {canOrder && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowPaymentModal(true)}
+                                    className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm hover:bg-emerald-700"
+                                  >
+                                    Заказать
+                                  </button>
+                                )}
+                                {deal.phase === 'payment_submitted' && (
+                                  <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 text-xs border border-amber-200">
+                                    Оплата на проверке
+                                  </span>
+                                )}
+                                {deal.phase === 'payment_confirmed' && (
+                                  <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs border border-emerald-200">
+                                    Оплата подтверждена
+                                  </span>
+                                )}
+                                {deal.phase === 'delivered' && (
+                                  <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-orange-50 text-orange-700 text-xs border border-orange-200">
+                                    Работа отправлена
+                                  </span>
+                                )}
+                                {deal.phase === 'cancel_requested' && (
+                                  <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 text-xs border border-rose-200">
+                                    Запрошена отмена
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {showDeliveryCard && deal?.delivery && (
+                            <div className="rounded-2xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-800">
+                              <p className="font-semibold">Фрилансер отправил окончательную работу</p>
+                              {deal.delivery.note && <p className="mt-2 text-sm text-orange-900">{deal.delivery.note}</p>}
+                              {deal.delivery.link && (
+                                <a
+                                  href={deal.delivery.link}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="mt-2 inline-block text-sm text-orange-700 underline underline-offset-2"
+                                >
+                                  {deal.delivery.link}
+                                </a>
+                              )}
+                              {deal.delivery.attachments.length > 0 && (
+                                <div className="mt-3 flex flex-wrap gap-2">
+                                  {deal.delivery.attachments.map((file) => (
+                                    <a
+                                      key={file.id}
+                                      href={file.dataUrl}
+                                      download={file.name}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-orange-200 text-orange-700 text-xs"
+                                    >
+                                      <UploadCloud className="w-3 h-3" />
+                                      {file.name}
+                                    </a>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {showCancelResponseCard && (
+                            <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+                              <div className="flex items-start gap-2">
+                                <AlertTriangle className="w-4 h-4 mt-0.5" />
+                                <div>
+                                  <p>Вторая сторона предлагает отменить заказ.</p>
+                                  <div className="mt-3 flex flex-wrap gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRespondCancel(true)}
+                                      className="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs hover:bg-rose-700 transition-colors"
+                                    >
+                                      Согласиться
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRespondCancel(false)}
+                                      className="px-4 py-2 rounded-lg border border-rose-200 text-rose-700 text-xs bg-white hover:bg-rose-100 transition-colors"
+                                    >
+                                      Отказать
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
                     const isMine = message.senderId === user.id;
                     const isEditing = editingMessageId === message.id;
                     const isSelected = selectedMessageId === message.id;
@@ -586,6 +1257,42 @@ export default function ChatPage() {
                     </div>
                   )}
 
+                  {deal?.contract && (
+                    <div className="flex flex-wrap gap-2">
+                      {canSubmitDelivery && (
+                        <button
+                          type="button"
+                          onClick={() => setShowDeliveryModal(true)}
+                          className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-sky-600 text-white text-xs hover:bg-sky-700"
+                        >
+                          <UploadCloud className="w-4 h-4" />
+                          Сдать окончательную работу
+                        </button>
+                      )}
+                      {canCompleteOrder && (
+                        <button
+                          type="button"
+                          onClick={handleCompleteOrder}
+                          className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs hover:bg-emerald-700"
+                        >
+                          <FileText className="w-4 h-4" />
+                          Закрыть заказ
+                        </button>
+                      )}
+                      {canRequestCancel && (
+                        <button
+                          type="button"
+                          onClick={() => setShowCancelConfirmModal(true)}
+                          disabled={cancelRequestedByMe}
+                          className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-rose-200 text-rose-600 text-xs bg-rose-50 hover:bg-rose-100 disabled:opacity-60"
+                        >
+                          <AlertTriangle className="w-4 h-4" />
+                          {cancelRequestedByMe ? 'Запрос на отмену отправлен' : 'Предложить отмену'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   <div className="flex items-start gap-2">
                     <textarea
                       value={messageText}
@@ -647,5 +1354,440 @@ export default function ChatPage() {
         </div>
       </div>
     </div>
+
+    {showContractModal && selectedOrder && (
+      <div className="fixed inset-0 z-[80] bg-slate-950/45 backdrop-blur-sm p-4 sm:p-6 overflow-y-auto">
+        <div className="max-w-3xl mx-auto rounded-2xl border border-slate-200 bg-white shadow-xl">
+          <div className="flex items-start justify-between gap-3 p-5 border-b border-slate-200">
+            <div>
+              <h2 className="text-xl font-semibold text-slate-900">Составить договор</h2>
+              <p className="text-sm text-slate-600 mt-1">Выберите существующий заказ или создайте новый.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowContractModal(false)}
+              className="w-9 h-9 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50"
+              aria-label="Закрыть"
+            >
+              <X className="w-4 h-4 mx-auto" />
+            </button>
+          </div>
+
+          <div className="p-5 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 cursor-pointer">
+                <input
+                  type="radio"
+                  name="contractSource"
+                  checked={contractSource === 'existing'}
+                  onChange={() => prefillContractForm('existing', null)}
+                  disabled={!freelancerOffer}
+                  className="mt-1"
+                />
+                <div>
+                  <p className="text-sm font-medium text-slate-800">Существующий заказ</p>
+                  <p className="text-xs text-slate-500">Берем данные из заказа и отклика.</p>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 cursor-pointer">
+                <input
+                  type="radio"
+                  name="contractSource"
+                  checked={contractSource === 'new'}
+                  onChange={() => prefillContractForm('new', null)}
+                  className="mt-1"
+                />
+                <div>
+                  <p className="text-sm font-medium text-slate-800">Новый заказ</p>
+                  <p className="text-xs text-slate-500">Для постоянного покупателя или фрилансера.</p>
+                </div>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3">
+              <div>
+                <label className="block text-sm text-slate-700 mb-1.5">Название заказа</label>
+                <input
+                  value={contractTitle}
+                  onChange={(e) => setContractTitle(e.target.value)}
+                  disabled={contractSource === 'existing'}
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none disabled:bg-slate-100"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm text-slate-700 mb-1.5">Описание заказа</label>
+                <textarea
+                  value={contractDescription}
+                  onChange={(e) => setContractDescription(e.target.value)}
+                  disabled={contractSource === 'existing'}
+                  className="w-full min-h-[120px] px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none resize-y disabled:bg-slate-100"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm text-slate-700 mb-1.5">
+                  {contractSource === 'existing' ? 'Описание заявки' : 'Описание услуги'}
+                </label>
+                <textarea
+                  value={contractOfferDescription}
+                  onChange={(e) => setContractOfferDescription(e.target.value)}
+                  disabled={contractSource === 'existing'}
+                  className="w-full min-h-[100px] px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none resize-y disabled:bg-slate-100"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-start">
+              <div>
+                <label className="block text-sm text-slate-700 mb-1.5">Цена (сум)</label>
+                <input
+                  value={contractPrice}
+                  onChange={(e) => setContractPrice(e.target.value.replace(/[^0-9]/g, ''))}
+                  disabled={contractSource === 'existing' && selectedOrder.priceType === 'final'}
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="block text-sm text-slate-700 mb-1.5">Срок</label>
+                <div className="flex gap-2">
+                  <input
+                    value={contractDurationValue}
+                    onChange={(e) => setContractDurationValue(e.target.value.replace(/[^0-9]/g, ''))}
+                    className="w-24 px-3 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
+                  />
+                  <select
+                    value={contractDurationUnit}
+                    onChange={(e) => setContractDurationUnit(e.target.value as OfferDurationUnit)}
+                    className="px-3 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
+                  >
+                    <option value="day">День</option>
+                    <option value="week">Неделя</option>
+                    <option value="month">Месяц</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            {contractSource === 'existing' && selectedOrder.priceType === 'final' && (
+              <p className="text-xs text-slate-500 -mt-1">Цена окончательная, изменить нельзя.</p>
+            )}
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+              Комиссия Skillwork 10%. Фрилансер получит {formatPrice(calculatePayout(Number(contractPrice) || 0))}.
+            </div>
+          </div>
+
+          <div className="p-5 border-t border-slate-200 flex flex-wrap gap-3 justify-end">
+            <button
+              type="button"
+              onClick={() => setShowContractModal(false)}
+              className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:border-sky-300 hover:text-sky-700 transition-colors"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              onClick={handleSendContract}
+              className="px-5 py-2.5 rounded-xl bg-sky-600 text-white hover:bg-sky-700 transition-colors"
+            >
+              Предложить услугу
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+
+    {showContractReadModal && deal?.contract && (
+      <div className="fixed inset-0 z-[80] bg-slate-950/45 backdrop-blur-sm p-4 sm:p-6 overflow-y-auto">
+        <div className="max-w-3xl mx-auto rounded-2xl border border-slate-200 bg-white shadow-xl">
+          <div className="flex items-start justify-between gap-3 p-5 border-b border-slate-200">
+            <div>
+              <h2 className="text-xl font-semibold text-slate-900">Договор</h2>
+              <p className="text-sm text-slate-600 mt-1">Проверьте данные договора и условия платформы.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowContractReadModal(false)}
+              className="w-9 h-9 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50"
+              aria-label="Закрыть"
+            >
+              <X className="w-4 h-4 mx-auto" />
+            </button>
+          </div>
+
+          <div className="p-5 space-y-4 text-sm text-slate-700 max-h-[70vh] overflow-y-auto">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-sm font-semibold text-slate-900">{deal.contract.title}</p>
+              <p className="text-xs text-slate-500 mt-1">Сумма: {formatPrice(deal.contract.price)}</p>
+              <p className="text-xs text-slate-500">Срок: {formatDuration(deal.contract.durationValue, deal.contract.durationUnit)}</p>
+              <p className="text-xs text-slate-500">Фрилансер получит: {formatPrice(calculatePayout(deal.contract.price))}</p>
+              <p className="text-xs text-slate-500 mt-2">Описание: {deal.contract.description}</p>
+              {deal.contract.offerDescription && (
+                <p className="text-xs text-slate-500 mt-2">Заявка: {deal.contract.offerDescription}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <p>Обе стороны могут отменить заказ при взаимном согласии. Рейтинг при отмене не изменится.</p>
+              <p>Покупатель оплачивает полную сумму на Skillwork. Деньги хранятся у Skillwork до завершения заказа.</p>
+              <p>После подтверждения результата деньги перечисляются фрилансеру и возврат невозможен.</p>
+              <p>При отмене заказа вся сумма возвращается покупателю.</p>
+              <p>Комиссия Skillwork для фрилансера составляет 10%, покупатель комиссию не платит.</p>
+              <p>Запрещено переводить общение в сторонние соцсети (Telegram, Facebook, Instagram и др.) — нарушение ведет к бану.</p>
+              <p>Нажимая «Принять», вы подтверждаете доверие и согласие на условия договора.</p>
+            </div>
+          </div>
+
+          <div className="p-5 border-t border-slate-200 flex flex-wrap gap-3 justify-end">
+            <button
+              type="button"
+              onClick={handleRequestChange}
+              className="px-5 py-2.5 rounded-xl border border-amber-200 text-amber-700 bg-amber-50 hover:bg-amber-100 transition-colors"
+            >
+              Отправить на изменение
+            </button>
+            <button
+              type="button"
+              onClick={handleAcceptContract}
+              disabled={!canAcceptContract}
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              Принять
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+
+    {showPaymentModal && deal?.contract && (
+      <div className="fixed inset-0 z-[80] bg-slate-950/45 backdrop-blur-sm p-4 sm:p-6 overflow-y-auto">
+        <div className="max-w-xl mx-auto rounded-2xl border border-slate-200 bg-white shadow-xl">
+          <div className="flex items-start justify-between gap-3 p-5 border-b border-slate-200">
+            <div>
+              <h2 className="text-xl font-semibold text-slate-900">Оплата заказа</h2>
+              <p className="text-sm text-slate-600 mt-1">Оплатите сумму и отправьте на проверку.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPaymentModal(false)}
+              className="w-9 h-9 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50"
+              aria-label="Закрыть"
+            >
+              <X className="w-4 h-4 mx-auto" />
+            </button>
+          </div>
+
+          <div className="p-5 space-y-4 text-sm text-slate-700">
+            <div className="flex flex-col items-center gap-3">
+              <div className="w-40 h-40 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500">
+                QR
+              </div>
+              <div className="text-center">
+                <p className="text-xs text-slate-500">Карта Skillwork</p>
+                <p className="text-sm font-semibold">5217 3959 0505 3502</p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
+              Покупатель оплачивает {formatPrice(deal.contract.price)} на Skillwork. Деньги будут храниться до завершения заказа.
+              При отмене заказa сумма возвращается покупателю.
+            </div>
+          </div>
+
+          <div className="p-5 border-t border-slate-200 flex flex-wrap gap-3 justify-end">
+            <button
+              type="button"
+              onClick={() => setShowPaymentModal(false)}
+              className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:border-sky-300 hover:text-sky-700 transition-colors"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              onClick={handleSubmitPayment}
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+            >
+              Отправить на проверку
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+
+    {showDeliveryModal && (
+      <div className="fixed inset-0 z-[80] bg-slate-950/45 backdrop-blur-sm p-4 sm:p-6 overflow-y-auto">
+        <div className="max-w-2xl mx-auto rounded-2xl border border-slate-200 bg-white shadow-xl">
+          <div className="flex items-start justify-between gap-3 p-5 border-b border-slate-200">
+            <div>
+              <h2 className="text-xl font-semibold text-slate-900">Сдать окончательную работу</h2>
+              <p className="text-sm text-slate-600 mt-1">Загрузите файлы или оставьте ссылку.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowDeliveryModal(false)}
+              className="w-9 h-9 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50"
+              aria-label="Закрыть"
+            >
+              <X className="w-4 h-4 mx-auto" />
+            </button>
+          </div>
+
+          <div className="p-5 space-y-4">
+            <div>
+              <label className="block text-sm text-slate-700 mb-1.5">Файлы</label>
+              <input
+                type="file"
+                multiple
+                onChange={(event) => setDeliveryFiles(Array.from(event.target.files ?? []))}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+              />
+              {!!deliveryFiles.length && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {deliveryFiles.map((file) => (
+                    <span key={`${file.name}-${file.size}`} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs">
+                      {file.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-sm text-slate-700 mb-1.5">Ссылка на работу</label>
+              <input
+                value={deliveryLink}
+                onChange={(event) => setDeliveryLink(event.target.value)}
+                placeholder="https://..."
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm text-slate-700 mb-1.5">Комментарий</label>
+              <textarea
+                value={deliveryNote}
+                onChange={(event) => setDeliveryNote(event.target.value)}
+                className="w-full min-h-[120px] px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none resize-y"
+              />
+            </div>
+          </div>
+
+          <div className="p-5 border-t border-slate-200 flex flex-wrap gap-3 justify-end">
+            <button
+              type="button"
+              onClick={() => setShowDeliveryModal(false)}
+              className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:border-sky-300 hover:text-sky-700 transition-colors"
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              onClick={handleSubmitDelivery}
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+            >
+              Сдать заказ
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+
+    {showCancelConfirmModal && (
+      <div className="fixed inset-0 z-[85] bg-slate-950/45 backdrop-blur-sm p-4 sm:p-6 overflow-y-auto">
+        <div className="max-w-md mx-auto rounded-2xl border border-slate-200 bg-white shadow-xl">
+          <div className="p-5 border-b border-slate-200">
+            <h2 className="text-lg font-semibold text-slate-900">Подтвердить отмену</h2>
+            <p className="text-sm text-slate-600 mt-1">Вы точно хотите отправить запрос на отмену заказа?</p>
+          </div>
+          <div className="p-5 flex flex-wrap gap-3 justify-end">
+            <button
+              type="button"
+              onClick={() => setShowCancelConfirmModal(false)}
+              className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:border-sky-300 hover:text-sky-700 transition-colors"
+            >
+              Нет
+            </button>
+            <button
+              type="button"
+              onClick={handleRequestCancel}
+              className="px-5 py-2.5 rounded-xl bg-rose-600 text-white hover:bg-rose-700 transition-colors"
+            >
+              Да, отправить
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+
+    {showReviewModal && (
+      <div className="fixed inset-0 z-[85] bg-slate-950/70 backdrop-blur-sm p-4 sm:p-6 overflow-y-auto flex items-center justify-center">
+        <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white shadow-xl">
+          <div className="p-5 border-b border-slate-200">
+            <h2 className="text-lg font-semibold text-slate-900">Оцените сотрудничество</h2>
+            <p className="text-sm text-slate-600 mt-1">Как прошла работа с {isBuyer ? 'фрилансером' : 'покупателем'}?</p>
+            <p className="text-xs text-amber-600 mt-2">Оценка обязательна для продолжения работы в чате</p>
+          </div>
+          <div className="p-5">
+            <div className="flex justify-center gap-2">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => setReviewRating(star)}
+                  className="transition-transform hover:scale-110"
+                >
+                  <Star
+                    className="w-10 h-10"
+                    style={{
+                      color: star <= reviewRating ? '#f59e0b' : '#d1d5db',
+                      fill: star <= reviewRating ? '#f59e0b' : 'none',
+                    }}
+                  />
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="p-5 border-t border-slate-200 flex flex-wrap gap-3 justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                if (!selectedOrder || !user) return;
+                if (reviewRating === 0) {
+                  toast.error('Выберите оценку от 1 до 5 звезд.');
+                  return;
+                }
+                const result = addReview(selectedOrder.id, user.id, reviewRating);
+                if (result.ok === false) {
+                  toast.error(result.error);
+                  return;
+                }
+                
+                // Обновляем рейтинг оцениваемого пользователя
+                const ratedUserId = isBuyer ? selectedConversation?.freelancerId : selectedConversation?.buyerId;
+                if (ratedUserId) {
+                  const ratedUserSettings = getSettings(ratedUserId);
+                  const currentTotal = ratedUserSettings?.ratingTotal ?? 0;
+                  const currentCount = ratedUserSettings?.ratingCount ?? 0;
+                  updateSettings(ratedUserId, {
+                    ratingTotal: currentTotal + reviewRating,
+                    ratingCount: currentCount + 1,
+                  });
+                }
+                
+                toast.success('Спасибо за отзыв!');
+                setShowReviewModal(false);
+                setReviewRating(0);
+              }}
+              disabled={reviewRating === 0}
+              className="px-5 py-2.5 rounded-xl bg-sky-600 text-white hover:bg-sky-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Отправить оценку
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }

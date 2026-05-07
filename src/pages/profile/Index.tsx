@@ -1,22 +1,43 @@
-﻿import { Link, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '@/components/AuthProvider';
 import { useUserSettings } from '@/components/UserSettingsProvider';
 import { usePortfolio } from '@/components/PortfolioProvider';
 import { useStatistics } from '@/components/StatisticsProvider';
-import { getProfileAvatar, getProfileDisplayName } from '@/lib/userProfile';
-import { Settings, MapPin } from 'lucide-react';
-import { useEffect } from 'react';
+import { useChat } from '@/components/ChatProvider';
+import { getProfileAvatar, getProfileDisplayName, getProfileRating } from '@/lib/userProfile';
+import { Settings, MapPin, Star } from 'lucide-react';
+import { useEffect, useMemo } from 'react';
+
+function formatLastSeen(value?: string): string {
+  if (!value) return 'Оффлайн';
+
+  const deltaMs = Date.now() - new Date(value).getTime();
+  if (deltaMs < 2 * 60 * 1000) return 'Онлайн';
+
+  const minutes = Math.max(1, Math.floor(deltaMs / 60000));
+  if (minutes < 60) return `Был онлайн ${minutes} мин назад`;
+
+  const hours = Math.floor(minutes / 60);
+  return `Был онлайн ${hours} ч назад`;
+}
 
 export default function ProfilePage() {
   const { user, isLoggedIn, getUserById } = useAuth();
   const { getSettings } = useUserSettings();
   const { portfolioItems } = usePortfolio();
   const { incrementProfileViews } = useStatistics();
+  const { presence } = useChat();
   const { userId } = useParams();
   const viewedUser = userId ? getUserById(userId) : user;
   const settings = viewedUser ? getSettings(viewedUser.id) : null;
   const userPortfolio = viewedUser ? portfolioItems.filter((item) => item.userId === viewedUser.id) : [];
   const isOwnProfile = !!user && viewedUser?.id === user.id;
+  const rating = getProfileRating(settings);
+  const lastSeenText = useMemo(
+    () => formatLastSeen(viewedUser ? presence[viewedUser.id] : undefined),
+    [presence, viewedUser]
+  );
+  const isOnline = lastSeenText === 'Онлайн';
 
   useEffect(() => {
     if (!user || !viewedUser || viewedUser.id === user.id) return;
@@ -87,8 +108,14 @@ export default function ProfilePage() {
               )}
 
               <div className="flex items-center justify-center gap-2 text-sm mb-4">
-                <div className="w-2 h-2 rounded-full bg-emerald-500" />
-                <span className="text-emerald-600">Онлайн</span>
+                <div className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                <span className={isOnline ? 'text-emerald-600' : 'text-slate-500'}>{lastSeenText}</span>
+              </div>
+
+              <div className="flex items-center justify-center gap-1 text-sm text-slate-700 mb-4">
+                <Star className="w-4 h-4" style={{ color: '#f59e0b', fill: '#f59e0b' }} />
+                <span>{rating.toFixed(1)}</span>
+                <span className="text-xs text-slate-500">рейтинг</span>
               </div>
 
               {isOwnProfile && (
