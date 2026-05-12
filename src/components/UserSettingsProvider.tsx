@@ -31,7 +31,6 @@ interface UserSettingsContextType {
 
 const SETTINGS_KEY = 'skillwork.local.userSettings';
 const NICKNAME_COOLDOWN_DAYS = 90;
-const PROFILE_COOLDOWN_DAYS = 90;
 
 const UserSettingsContext = createContext<UserSettingsContextType | undefined>(undefined);
 
@@ -81,16 +80,7 @@ export function UserSettingsProvider({ children }: { children: React.ReactNode }
     return daysSince >= NICKNAME_COOLDOWN_DAYS;
   };
 
-  const canChangeProfile = (userId: string): boolean => {
-    const userSettings = settings[userId];
-    if (!userSettings?.profileChangedAt) return true;
-
-    const lastChanged = new Date(userSettings.profileChangedAt);
-    const now = new Date();
-    const daysSince = (now.getTime() - lastChanged.getTime()) / (1000 * 60 * 60 * 24);
-
-    return daysSince >= PROFILE_COOLDOWN_DAYS;
-  };
+  const canChangeProfile = (_userId: string): boolean => true;
 
   const isNicknameAvailable = (nickname: string, userId: string): boolean => {
     const trimmed = nickname.trim();
@@ -118,8 +108,8 @@ export function UserSettingsProvider({ children }: { children: React.ReactNode }
       if (!nextNickname) {
         return { ok: false, error: 'Введите никнейм.' };
       }
-      if (nextNickname.length > 15) {
-        return { ok: false, error: 'Никнейм не должен превышать 15 символов.' };
+      if (nextNickname.length > 20) {
+        return { ok: false, error: 'Никнейм не должен превышать 20 символов.' };
       }
       if (!isNicknameAvailable(nextNickname, userId)) {
         return { ok: false, error: 'Этот никнейм уже занят.' };

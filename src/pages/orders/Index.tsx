@@ -8,6 +8,9 @@ import {
   isOrderLockedForOffers,
   ORDER_CATEGORY_OPTIONS,
   ORDER_FILTER_OPTIONS,
+  DURATION_OPTIONS,
+  PRICE_MAX,
+  PRICE_MIN,
   type OfferDurationUnit,
   type OrderItem,
   type OrderPriceType,
@@ -17,10 +20,19 @@ import { getProfileAvatar, getProfileDisplayName } from '@/lib/userProfile';
 import { useUserSettings } from '@/components/UserSettingsProvider';
 
 const PAGE_SIZE = 10;
+const ORDER_TITLE_MAX_LENGTH = 50;
 const ORDER_DESCRIPTION_MAX_LENGTH = 1500;
 
 function formatPrice(price: number): string {
   return `${price.toLocaleString('ru-RU')} сум`;
+}
+
+function validatePrice(price: string): { ok: boolean; error?: string } {
+  const num = Number(price.replace(/\D/g, ''));
+  if (!Number.isFinite(num) || num === 0) return { ok: false, error: 'Введите цену' };
+  if (num < PRICE_MIN) return { ok: false, error: `Минимальная цена: ${PRICE_MIN.toLocaleString('ru-RU')} сум` };
+  if (num > PRICE_MAX) return { ok: false, error: `Максимальная цена: ${PRICE_MAX.toLocaleString('ru-RU')} сум` };
+  return { ok: true };
 }
 
 function plural(value: number, one: string, few: string, many: string): string {
@@ -258,7 +270,23 @@ export default function OrdersPage() {
       return;
     }
 
-    const numericPrice = Number(price);
+    if (!title.trim()) {
+      toast.error('Введите название заказа.');
+      return;
+    }
+
+    if (!description.trim()) {
+      toast.error('Введите описание заказа.');
+      return;
+    }
+
+    const priceValidation = validatePrice(price);
+    if (!priceValidation.ok) {
+      toast.error(priceValidation.error);
+      return;
+    }
+
+    const numericPrice = Number(price.replace(/\D/g, ''));
     const attachments = await Promise.all(
       files.map(async (file) => ({
         name: file.name,
@@ -303,8 +331,16 @@ export default function OrdersPage() {
       return;
     }
 
+    if (proposalOrder.priceType === 'negotiable') {
+      const priceValidation = validatePrice(proposalPrice);
+      if (!priceValidation.ok) {
+        toast.error(priceValidation.error);
+        return;
+      }
+    }
+
     const durationValue = Math.floor(Number(proposalDurationValue));
-    const negotiablePrice = proposalOrder.priceType === 'negotiable' ? Number(proposalPrice) : null;
+    const negotiablePrice = proposalOrder.priceType === 'negotiable' ? Number(proposalPrice.replace(/\D/g, '')) : null;
     const portfolio = await Promise.all(
       proposalPortfolioFiles.map(async (file) => ({
         name: file.name,
@@ -427,10 +463,12 @@ export default function OrdersPage() {
                 <label className="block text-sm text-slate-700 mb-1.5">Название заказа</label>
                 <input
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  maxLength={ORDER_TITLE_MAX_LENGTH}
+                  onChange={(e) => setTitle(e.target.value.slice(0, ORDER_TITLE_MAX_LENGTH))}
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
                   placeholder="Например: Разработка лендинга"
                 />
+                <p className="text-xs text-slate-500 mt-1">{title.length} / {ORDER_TITLE_MAX_LENGTH}</p>
               </div>
 
               <div className="md:col-span-2">
@@ -451,8 +489,9 @@ export default function OrdersPage() {
                   value={price}
                   onChange={(e) => setPrice(e.target.value.replace(/[^0-9]/g, ''))}
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
-                  placeholder="1500000"
+                  placeholder={`${PRICE_MIN} - ${PRICE_MAX}`}
                 />
+                {price && <p className="text-xs text-slate-500 mt-1">{formatPrice(Number(price.replace(/\D/g, '')))}</p>}
               </div>
 
               <div>
@@ -491,7 +530,7 @@ export default function OrdersPage() {
                   type="file"
                   multiple
                   onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 file:underline file:underline-offset-2 file:decoration-slate-500"
                 />
               </div>
             </div>
@@ -735,35 +774,47 @@ export default function OrdersPage() {
                       <p className="text-xs text-slate-500 mt-1">Покупатель указал окончательную цену. Изменение недоступно.</p>
                     </>
                   ) : (
-                    <input
-                      value={proposalPrice}
-                      onChange={(event) => setProposalPrice(event.target.value.replace(/[^0-9]/g, ''))}
-                      className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
-                      placeholder="Введите вашу цену"
-                    />
+                    <>
+                      <input
+                        value={proposalPrice}
+                        onChange={(event) => setProposalPrice(event.target.value.replace(/[^0-9]/g, ''))}
+                        className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
+                        placeholder={`${PRICE_MIN} - ${PRICE_MAX}`}
+                      />
+                      {proposalPrice && <p className="text-xs text-slate-500 mt-1">{formatPrice(Number(proposalPrice.replace(/\D/g, '')))}</p>}
+                    </>
                   )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-end">
                   <div>
-                    <label className="block text-sm text-slate-700 mb-1.5">Срок выполнения</label>
-                    <input
-                      value={proposalDurationValue}
-                      onChange={(event) => setProposalDurationValue(event.target.value.replace(/[^0-9]/g, ''))}
-                      className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
-                      placeholder="Например: 2"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm text-slate-700 mb-1.5">Единица</label>
+                    <label className="block text-sm text-slate-700 mb-1.5">Срок</label>
                     <select
-                      value={proposalDurationUnit}
-                      onChange={(event) => setProposalDurationUnit(event.target.value as OfferDurationUnit)}
+                      value={proposalDurationValue}
+                      onChange={(event) => setProposalDurationValue(event.target.value)}
                       className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
                     >
-                      <option value="day">День</option>
-                      <option value="week">Неделя</option>
-                      <option value="month">Месяц</option>
+                      {DURATION_OPTIONS[proposalDurationUnit]?.map((value) => (
+                        <option key={value} value={value}>
+                          {value}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm text-slate-700 mb-1.5">Единица времени</label>
+                    <select
+                      value={proposalDurationUnit}
+                      onChange={(event) => {
+                        const unit = event.target.value as OfferDurationUnit;
+                        setProposalDurationUnit(unit);
+                        setProposalDurationValue(String(DURATION_OPTIONS[unit][0]));
+                      }}
+                      className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
+                    >
+                      <option value="day">Дни</option>
+                      <option value="week">Недели</option>
+                      <option value="month">Месяцы</option>
                     </select>
                   </div>
                 </div>
@@ -777,7 +828,7 @@ export default function OrdersPage() {
                     type="file"
                     multiple
                     onChange={(event) => setProposalPortfolioFiles(Array.from(event.target.files ?? []))}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 file:underline file:underline-offset-2 file:decoration-slate-500"
                   />
 
                   {!!proposalPortfolioFiles.length && (

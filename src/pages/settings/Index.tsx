@@ -6,8 +6,8 @@ import { useOrders } from '@/components/OrdersProvider';
 import { usePortfolio } from '@/components/PortfolioProvider';
 import { useStatistics } from '@/components/StatisticsProvider';
 import { useUserSettings, generateNickname } from '@/components/UserSettingsProvider';
+import { getAvatarDataUrl, getProfileAvatar } from '@/lib/userProfile';
 import { toast } from 'sonner';
-import { Image as ImageIcon } from 'lucide-react';
 
 type TabType = 'general' | 'profile' | 'payment' | 'notifications';
 
@@ -294,6 +294,10 @@ export default function SettingsPage() {
     ? isNicknameAvailable(trimmedNickname, user.id)
     : false;
   const nicknameChanged = trimmedNickname && trimmedNickname !== currentNickname;
+  const defaultAvatar = getAvatarDataUrl(user.email);
+  const profileAvatar = avatarRemoved
+    ? defaultAvatar
+    : (avatarPreviewUrl || getProfileAvatar(user.email, userSettings));
 
   return (
     <div className="min-h-screen bg-background text-foreground pt-20 px-6 pb-10">
@@ -333,7 +337,6 @@ export default function SettingsPage() {
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-2">
                   Никнейм
-                  <span className="text-slate-400 ml-2">({nickname.length}/15)</span>
                   {!canEditNickname && (
                     <span className="text-amber-600 ml-2 text-xs">(можно менять раз в 3 месяца)</span>
                   )}
@@ -341,10 +344,11 @@ export default function SettingsPage() {
                 <input
                   type="text"
                   value={nickname}
-                  onChange={(e) => setNickname(e.target.value.slice(0, 15))}
+                  onChange={(e) => setNickname(e.target.value.slice(0, 20))}
                   disabled={!canEditNickname}
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none disabled:bg-slate-100 disabled:text-slate-500"
                 />
+                <p className="text-xs text-slate-500 mt-1">{nickname.length} / 20</p>
                 {nicknameChanged && (
                   <p className={`text-xs mt-1 ${nicknameAvailable ? 'text-emerald-600' : 'text-rose-600'}`}>
                     {nicknameAvailable ? 'Ник свободен.' : 'Такой никнейм уже занят.'}
@@ -446,18 +450,16 @@ export default function SettingsPage() {
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                 <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                   <div className="w-20 h-20 rounded-2xl border border-slate-200 bg-white flex items-center justify-center overflow-hidden">
-                    {avatarRemoved ? (
-                      <ImageIcon className="w-8 h-8 text-slate-300" />
-                    ) : (
-                      <img
-                        src={avatarPreviewUrl || userSettings?.avatar || '/favicon.svg'}
-                        alt="Аватар"
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          e.currentTarget.src = '/favicon.svg';
-                        }}
-                      />
-                    )}
+                    <img
+                      src={profileAvatar}
+                      alt="Аватар"
+                      className="w-full h-full object-cover"
+                      onError={(e) => {
+                        if (e.currentTarget.src !== defaultAvatar) {
+                          e.currentTarget.src = defaultAvatar;
+                        }
+                      }}
+                    />
                   </div>
                   <div className="flex-1">
                     <p className="text-sm font-medium text-slate-700">Фото профиля</p>
@@ -499,10 +501,7 @@ export default function SettingsPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2">
-                  Ваша специальность
-                  <span className="text-slate-400 ml-2">({specialty.length}/50)</span>
-                </label>
+                <label className="block text-sm font-medium text-slate-700 mb-2">Ваша специальность</label>
                 <input
                   type="text"
                   value={specialty}
@@ -511,13 +510,11 @@ export default function SettingsPage() {
                   placeholder="Например: Дизайнер"
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
                 />
+                <p className="text-xs text-slate-500 mt-1">{specialty.length} / 50</p>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2">
-                  Информация о вас
-                  <span className="text-slate-400 ml-2">({bio.length}/1000)</span>
-                </label>
+                <label className="block text-sm font-medium text-slate-700 mb-2">Информация о вас</label>
                 <textarea
                   value={bio}
                   onChange={(e) => setBio(e.target.value.slice(0, 1000))}
@@ -526,6 +523,7 @@ export default function SettingsPage() {
                   rows={5}
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none resize-none"
                 />
+                <p className="text-xs text-slate-500 mt-1">{bio.length} / 1000</p>
               </div>
 
               <div>

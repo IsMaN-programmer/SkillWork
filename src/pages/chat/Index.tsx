@@ -16,7 +16,15 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/components/AuthProvider';
-import { type DealContract, type DealSource, type OfferDurationUnit, useOrders } from '@/components/OrdersProvider';
+import {
+  type DealContract,
+  type DealSource,
+  type OfferDurationUnit,
+  DURATION_OPTIONS,
+  PRICE_MAX,
+  PRICE_MIN,
+  useOrders,
+} from '@/components/OrdersProvider';
 import { useChat } from '@/components/ChatProvider';
 import { useUserSettings } from '@/components/UserSettingsProvider';
 import { getProfileAvatar, getProfileDisplayName } from '@/lib/userProfile';
@@ -78,6 +86,20 @@ function formatCardNumber(value?: string): string {
 
 function calculatePayout(value: number): number {
   return Math.max(0, Math.floor(value * 0.9));
+}
+
+function validatePrice(price: string): { ok: boolean; error?: string } {
+  const num = Number(price.replace(/\D/g, ''));
+  if (!Number.isFinite(num) || num === 0) return { ok: false, error: 'Введите цену' };
+  if (num < PRICE_MIN) return { ok: false, error: `Минимальная цена: ${PRICE_MIN.toLocaleString('ru-RU')} сум` };
+  if (num > PRICE_MAX) return { ok: false, error: `Максимальная цена: ${PRICE_MAX.toLocaleString('ru-RU')} сум` };
+  return { ok: true };
+}
+
+function normalizeDurationSelection(unit: OfferDurationUnit, value: string | number): string {
+  const normalized = Math.floor(Number(value));
+  const options = DURATION_OPTIONS[unit];
+  return options.includes(normalized) ? String(normalized) : String(options[0]);
 }
 
 function formatDealPhase(phase?: string): string {
@@ -596,8 +618,9 @@ export default function ChatPage() {
       setContractDescription(existing.description);
       setContractOfferDescription(existing.offerDescription);
       setContractPrice(String(existing.price));
-      setContractDurationValue(String(existing.durationValue));
-      setContractDurationUnit(existing.durationUnit);
+      const existingUnit = existing.durationUnit;
+      setContractDurationUnit(existingUnit);
+      setContractDurationValue(normalizeDurationSelection(existingUnit, existing.durationValue));
       return;
     }
 
@@ -611,8 +634,9 @@ export default function ChatPage() {
         ? selectedOrder.price
         : offer?.price || selectedOrder.price;
       setContractPrice(String(basePrice));
-      setContractDurationValue(String(offer?.durationValue || 1));
-      setContractDurationUnit(offer?.durationUnit || 'day');
+      const offerUnit = offer?.durationUnit || 'day';
+      setContractDurationUnit(offerUnit);
+      setContractDurationValue(normalizeDurationSelection(offerUnit, offer?.durationValue || DURATION_OPTIONS[offerUnit][0]));
       return;
     }
 
@@ -621,8 +645,8 @@ export default function ChatPage() {
     setContractDescription('');
     setContractOfferDescription('');
     setContractPrice('');
-    setContractDurationValue('1');
     setContractDurationUnit('day');
+    setContractDurationValue(String(DURATION_OPTIONS.day[0]));
   };
 
   const openContractComposer = () => {
@@ -663,19 +687,19 @@ export default function ChatPage() {
       return;
     }
 
-    const priceValue = Number(contractPrice);
+    const priceValidation = validatePrice(contractPrice);
     if (!contractTitle.trim() || !contractDescription.trim()) {
       toast.error('Заполните название и описание договора.');
       return;
     }
-    if (!Number.isFinite(priceValue) || priceValue <= 0) {
-      toast.error('Укажите корректную сумму.');
+    if (!priceValidation.ok) {
+      toast.error(priceValidation.error);
       return;
     }
 
     const durationValue = Math.floor(Number(contractDurationValue));
-    if (!Number.isFinite(durationValue) || durationValue <= 0) {
-      toast.error('Укажите срок выполнения.');
+    if (!DURATION_OPTIONS[contractDurationUnit].includes(durationValue)) {
+      toast.error('Укажите срок из доступного списка.');
       return;
     }
 
@@ -684,7 +708,7 @@ export default function ChatPage() {
       title: contractTitle.trim(),
       description: contractDescription.trim(),
       offerDescription: contractOfferDescription.trim(),
-      price: Math.floor(priceValue),
+      price: Math.floor(Number(contractPrice.replace(/\D/g, ''))),
       priceType: contractSource === 'existing' ? selectedOrder.priceType : 'final',
       durationValue,
       durationUnit: contractDurationUnit,
@@ -1447,25 +1471,44 @@ export default function ChatPage() {
                   onChange={(e) => setContractPrice(e.target.value.replace(/[^0-9]/g, ''))}
                   disabled={contractSource === 'existing' && selectedOrder.priceType === 'final'}
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none disabled:bg-slate-100"
+                  placeholder={`${PRICE_MIN} - ${PRICE_MAX}`}
                 />
+                {contractPrice && (
+                  <p className="text-xs text-slate-500 mt-1">{formatPrice(Number(contractPrice.replace(/\D/g, '')))}</p>
+                )}
               </div>
               <div>
-                <label className="block text-sm text-slate-700 mb-1.5">Срок</label>
-                <div className="flex gap-2">
-                  <input
-                    value={contractDurationValue}
-                    onChange={(e) => setContractDurationValue(e.target.value.replace(/[^0-9]/g, ''))}
-                    className="w-24 px-3 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
-                  />
-                  <select
-                    value={contractDurationUnit}
-                    onChange={(e) => setContractDurationUnit(e.target.value as OfferDurationUnit)}
-                    className="px-3 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
-                  >
-                    <option value="day">День</option>
-                    <option value="week">Неделя</option>
-                    <option value="month">Месяц</option>
-                  </select>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-sm text-slate-700 mb-1.5">Срок</label>
+                    <select
+                      value={contractDurationValue}
+                      onChange={(e) => setContractDurationValue(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
+                    >
+                      {DURATION_OPTIONS[contractDurationUnit].map((value) => (
+                        <option key={value} value={value}>
+                          {value}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm text-slate-700 mb-1.5">Единица времени</label>
+                    <select
+                      value={contractDurationUnit}
+                      onChange={(e) => {
+                        const unit = e.target.value as OfferDurationUnit;
+                        setContractDurationUnit(unit);
+                        setContractDurationValue(String(DURATION_OPTIONS[unit][0]));
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
+                    >
+                      <option value="day">Дни</option>
+                      <option value="week">Недели</option>
+                      <option value="month">Месяцы</option>
+                    </select>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1640,7 +1683,7 @@ export default function ChatPage() {
                 type="file"
                 multiple
                 onChange={(event) => setDeliveryFiles(Array.from(event.target.files ?? []))}
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 file:underline file:underline-offset-2 file:decoration-slate-500"
               />
               {!!deliveryFiles.length && (
                 <div className="mt-3 flex flex-wrap gap-2">

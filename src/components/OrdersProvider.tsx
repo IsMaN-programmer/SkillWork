@@ -31,7 +31,17 @@ export const ORDER_CATEGORY_OPTIONS: OrderCategoryOption[] = [
 ];
 
 export const ORDER_FILTER_OPTIONS = ['All', ...ORDER_CATEGORY_OPTIONS.map((item) => item.category)];
+const ORDER_TITLE_MAX_LENGTH = 50;
 const ORDER_DESCRIPTION_MAX_LENGTH = 1500;
+
+export const PRICE_MIN = 100_000;
+export const PRICE_MAX = 100_000_000;
+
+export const DURATION_OPTIONS: Record<OfferDurationUnit, number[]> = {
+  day: [1, 2, 3, 4, 5, 6, 7],
+  week: [1, 2, 3, 4],
+  month: [1],
+};
 
 export interface OrderAttachment {
   id: string;
@@ -209,6 +219,14 @@ function normalizeDurationUnit(value: unknown): OfferDurationUnit {
   return 'day';
 }
 
+function isPriceInRange(value: number): boolean {
+  return Number.isFinite(value) && value >= PRICE_MIN && value <= PRICE_MAX;
+}
+
+function isDurationAllowed(unit: OfferDurationUnit, value: number): boolean {
+  return DURATION_OPTIONS[unit].includes(value);
+}
+
 function normalizeAttachment(input: Partial<OrderAttachment>): OrderAttachment | null {
   if (!input?.id || !input?.name) return null;
   return {
@@ -238,6 +256,11 @@ function normalizeOffer(input: Partial<OrderOffer>, fallbackPrice: number): Orde
     : [];
 
   const price = Number(input.price);
+  const durationUnit = normalizeDurationUnit(input.durationUnit);
+  const rawDurationValue = Math.floor(Number(input.durationValue));
+  const durationValue = Number.isFinite(rawDurationValue) && isDurationAllowed(durationUnit, rawDurationValue)
+    ? rawDurationValue
+    : DURATION_OPTIONS[durationUnit][0];
 
   return {
     id: typeof input.id === 'string' && input.id ? input.id : crypto.randomUUID(),
@@ -248,10 +271,8 @@ function normalizeOffer(input: Partial<OrderOffer>, fallbackPrice: number): Orde
         ? input.description.trim()
         : 'Предложение без описания.',
     price: Number.isFinite(price) && price > 0 ? Math.floor(price) : Math.floor(fallbackPrice),
-    durationValue: Number.isFinite(Number(input.durationValue)) && Number(input.durationValue) > 0
-      ? Math.floor(Number(input.durationValue))
-      : 1,
-    durationUnit: normalizeDurationUnit(input.durationUnit),
+    durationValue,
+    durationUnit,
     portfolio,
     offeredAt: input.offeredAt || new Date().toISOString(),
     viewedByBuyer: input.viewedByBuyer === true,
@@ -277,6 +298,11 @@ function normalizeDealPhase(value: unknown): DealPhase {
 function normalizeContract(input: Partial<DealContract>): DealContract | null {
   if (!input?.title || !input.description || !input.createdBy) return null;
   const price = Math.floor(Number(input.price));
+  const durationUnit = normalizeDurationUnit(input.durationUnit);
+  const rawDurationValue = Math.floor(Number(input.durationValue));
+  const durationValue = Number.isFinite(rawDurationValue) && isDurationAllowed(durationUnit, rawDurationValue)
+    ? rawDurationValue
+    : DURATION_OPTIONS[durationUnit][0];
   return {
     source: input.source === 'new' ? 'new' : 'existing',
     title: String(input.title),
@@ -284,10 +310,8 @@ function normalizeContract(input: Partial<DealContract>): DealContract | null {
     offerDescription: typeof input.offerDescription === 'string' ? input.offerDescription : '',
     price: Number.isFinite(price) && price > 0 ? price : 0,
     priceType: input.priceType === 'final' ? 'final' : 'negotiable',
-    durationValue: Number.isFinite(Number(input.durationValue)) && Number(input.durationValue) > 0
-      ? Math.floor(Number(input.durationValue))
-      : 1,
-    durationUnit: normalizeDurationUnit(input.durationUnit),
+    durationValue,
+    durationUnit,
     commissionRate: Number.isFinite(Number(input.commissionRate)) ? Number(input.commissionRate) : 0.1,
     createdAt: input.createdAt || new Date().toISOString(),
     createdBy: String(input.createdBy),
@@ -518,6 +542,9 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
 
   const createOrder = (payload: CreateOrderPayload, createdBy: AuthUser): OrdersActionResult => {
     if (!payload.title.trim()) return { ok: false, error: 'Введите название заказа.' };
+    if (payload.title.trim().length > ORDER_TITLE_MAX_LENGTH) {
+      return { ok: false, error: `Название заказа не должно превышать ${ORDER_TITLE_MAX_LENGTH} символов.` };
+    }
     if (!payload.description.trim()) return { ok: false, error: 'Введите описание заказа.' };
     if (payload.description.trim().length > ORDER_DESCRIPTION_MAX_LENGTH) {
       return { ok: false, error: `Описание не должно превышать ${ORDER_DESCRIPTION_MAX_LENGTH} символов.` };
@@ -526,6 +553,12 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
     if (!payload.subcategory) return { ok: false, error: 'Выберите подкатегорию.' };
     if (!Number.isFinite(payload.price) || payload.price <= 0) {
       return { ok: false, error: 'Укажите корректную цену в сумах.' };
+    }
+    if (payload.price < PRICE_MIN) {
+      return { ok: false, error: `Минимальная цена: ${PRICE_MIN.toLocaleString('ru-RU')} сум.` };
+    }
+    if (payload.price > PRICE_MAX) {
+      return { ok: false, error: `Максимальная цена: ${PRICE_MAX.toLocaleString('ru-RU')} сум.` };
     }
 
     const order: OrderItem = {
@@ -578,8 +611,9 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
       return { ok: false, error: 'Описание предложения не должно превышать 2000 символов.' };
     }
 
+    const durationUnit = normalizeDurationUnit(payload.durationUnit);
     const durationValue = Math.floor(Number(payload.durationValue));
-    if (!Number.isFinite(durationValue) || durationValue <= 0) {
+    if (!Number.isFinite(durationValue) || !isDurationAllowed(durationUnit, durationValue)) {
       return { ok: false, error: 'Укажите срок выполнения.' };
     }
 
@@ -588,6 +622,12 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
       const normalizedPrice = Number(payload.price);
       if (!Number.isFinite(normalizedPrice) || normalizedPrice <= 0) {
         return { ok: false, error: 'Укажите вашу цену в сумах.' };
+      }
+      if (!isPriceInRange(normalizedPrice)) {
+        return {
+          ok: false,
+          error: `Цена должна быть от ${PRICE_MIN.toLocaleString('ru-RU')} до ${PRICE_MAX.toLocaleString('ru-RU')} сум.`,
+        };
       }
       offerPrice = Math.floor(normalizedPrice);
     }
@@ -599,7 +639,7 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
       description,
       price: offerPrice,
       durationValue,
-      durationUnit: normalizeDurationUnit(payload.durationUnit),
+      durationUnit,
       portfolio: payload.portfolio.map((file) => sanitizeAttachmentForStorage(file)),
       offeredAt: new Date().toISOString(),
       viewedByBuyer: false,
@@ -721,6 +761,36 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
   };
 
   const sendContract = (orderId: string, freelancerId: string, contract: DealContract): OrdersActionResult => {
+    const title = contract.title.trim();
+    const description = contract.description.trim();
+    const offerDescription = contract.offerDescription.trim();
+    const price = Math.floor(Number(contract.price));
+    const durationUnit = normalizeDurationUnit(contract.durationUnit);
+    const durationValue = Math.floor(Number(contract.durationValue));
+
+    if (!title || !description) {
+      return { ok: false, error: 'Заполните название и описание договора.' };
+    }
+    if (!isPriceInRange(price)) {
+      return {
+        ok: false,
+        error: `Цена должна быть от ${PRICE_MIN.toLocaleString('ru-RU')} до ${PRICE_MAX.toLocaleString('ru-RU')} сум.`,
+      };
+    }
+    if (!isDurationAllowed(durationUnit, durationValue)) {
+      return { ok: false, error: 'Укажите срок из доступного списка.' };
+    }
+
+    const normalizedContract: DealContract = {
+      ...contract,
+      title,
+      description,
+      offerDescription,
+      price,
+      durationValue,
+      durationUnit,
+    };
+
     return updateOrder(
       orderId,
       (order) => {
@@ -732,7 +802,7 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
           selectedFreelancerId: freelancerId,
           deal: {
             ...deal,
-            contract,
+            contract: normalizedContract,
             phase: 'sent',
             acceptedBy: [],
             updatedAt: new Date().toISOString(),
