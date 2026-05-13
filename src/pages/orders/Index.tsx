@@ -530,7 +530,7 @@ export default function OrdersPage() {
                   type="file"
                   multiple
                   onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 file:underline file:underline-offset-2 file:decoration-slate-500"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 file:cursor-pointer file:underline file:underline-offset-2 file:decoration-slate-500"
                 />
               </div>
             </div>
@@ -828,7 +828,7 @@ export default function OrdersPage() {
                     type="file"
                     multiple
                     onChange={(event) => setProposalPortfolioFiles(Array.from(event.target.files ?? []))}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 file:underline file:underline-offset-2 file:decoration-slate-500"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 file:cursor-pointer file:underline file:underline-offset-2 file:decoration-slate-500"
                   />
 
                   {!!proposalPortfolioFiles.length && (

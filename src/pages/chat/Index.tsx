@@ -1683,7 +1683,7 @@ export default function ChatPage() {
                 type="file"
                 multiple
                 onChange={(event) => setDeliveryFiles(Array.from(event.target.files ?? []))}
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 file:underline file:underline-offset-2 file:decoration-slate-500"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 file:cursor-pointer file:underline file:underline-offset-2 file:decoration-slate-500"
               />
               {!!deliveryFiles.length && (
                 <div className="mt-3 flex flex-wrap gap-2">
