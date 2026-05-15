@@ -923,13 +923,11 @@ export default function ChatPage() {
                           <img src={getProfileAvatar(partnerEmail, partnerSettings)} alt={partnerName} className="w-10 h-10 rounded-full object-cover" />
                         </Link>
                         <div className="min-w-0">
-                          <Link
-                            to={`/profile/${partnerId}`}
-                            onClick={(event) => event.stopPropagation()}
-                            className="block text-sm font-semibold text-slate-900 hover:text-sky-700 truncate dark:text-slate-50 dark:hover:text-cyan-300"
+                          <span
+                            className="block text-sm font-semibold text-slate-900 truncate dark:text-slate-50"
                           >
                             {partnerName}
-                          </Link>
+                          </span>
                           <p className="text-xs text-slate-500 truncate dark:text-slate-400">{conversation.orderTitle}</p>
                           <p className="text-xs text-slate-500 truncate mt-1 dark:text-slate-400">{preview}</p>
                         </div>
