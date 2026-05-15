@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { AuthUser } from './AuthProvider';
 
 export type OrderPriceType = 'negotiable' | 'final';
@@ -36,6 +36,8 @@ const ORDER_DESCRIPTION_MAX_LENGTH = 1500;
 
 export const PRICE_MIN = 100_000;
 export const PRICE_MAX = 100_000_000;
+export const ATTACHMENT_MAX_SIZE_MB = 50;
+export const ATTACHMENT_MAX_SIZE_BYTES = ATTACHMENT_MAX_SIZE_MB * 1024 * 1024;
 
 export const DURATION_OPTIONS: Record<OfferDurationUnit, number[]> = {
   day: [1, 2, 3, 4, 5, 6, 7],
@@ -202,9 +204,8 @@ interface OrdersContextType {
 }
 
 const ORDERS_KEY = 'skillwork.local.orders';
-const MAX_ATTACHMENT_DATA_URL_LENGTH = 140_000;
+const MAX_ATTACHMENT_DATA_URL_LENGTH = Math.ceil(ATTACHMENT_MAX_SIZE_BYTES * (4 / 3)) + 128;
 const MAX_STORED_ORDERS = 120;
-
 const OrdersContext = createContext<OrdersContextType | undefined>(undefined);
 
 function normalizeDataUrl(value: unknown): string | undefined {
@@ -244,6 +245,13 @@ function sanitizeAttachmentForStorage(file: Pick<OrderAttachment, 'name' | 'size
     size: Number(file.size) || 0,
     dataUrl: normalizeDataUrl(file.dataUrl),
   };
+}
+
+function getOversizedAttachment(
+  files: Array<Pick<OrderAttachment, 'name' | 'size'>>
+): Pick<OrderAttachment, 'name' | 'size'> | null {
+  const oversized = files.find((file) => Number(file.size) > ATTACHMENT_MAX_SIZE_BYTES);
+  return oversized || null;
 }
 
 function normalizeOffer(input: Partial<OrderOffer>, fallbackPrice: number): OrderOffer | null {
@@ -467,57 +475,12 @@ function readOrders(): OrderItem[] {
   }
 }
 
-function tryWriteOrders(orders: OrderItem[]): boolean {
+function writeOrders(orders: OrderItem[]): void {
   try {
     localStorage.setItem(ORDERS_KEY, JSON.stringify(sortOrdersDesc(orders)));
-    return true;
   } catch {
-    return false;
+    // Handle storage errors silently
   }
-}
-
-function dropOfferPortfolioData(orders: OrderItem[]): OrderItem[] {
-  return orders.map((order) => ({
-    ...order,
-    offers: order.offers.map((offer) => ({
-      ...offer,
-      portfolio: offer.portfolio.map((file) => ({
-        ...file,
-        dataUrl: undefined as string | undefined,
-      })),
-    })),
-  }));
-}
-
-function dropAllAttachmentData(orders: OrderItem[]): OrderItem[] {
-  return orders.map((order) => ({
-    ...order,
-    attachments: order.attachments.map((file) => ({
-      ...file,
-      dataUrl: undefined as string | undefined,
-    })),
-    offers: order.offers.map((offer) => ({
-      ...offer,
-      portfolio: offer.portfolio.map((file) => ({
-        ...file,
-        dataUrl: undefined as string | undefined,
-      })),
-    })),
-  }));
-}
-
-function writeOrders(orders: OrderItem[]): void {
-  const sorted = sortOrdersDesc(orders);
-  if (tryWriteOrders(sorted)) return;
-
-  const withoutOfferData = dropOfferPortfolioData(sorted);
-  if (tryWriteOrders(withoutOfferData)) return;
-
-  const withoutAnyData = dropAllAttachmentData(withoutOfferData);
-  if (tryWriteOrders(withoutAnyData)) return;
-
-  // Last-resort fallback: keep only recent orders without binary payloads.
-  tryWriteOrders(withoutAnyData.slice(0, MAX_STORED_ORDERS));
 }
 
 export function OrdersProvider({ children }: { children: React.ReactNode }) {
@@ -559,6 +522,10 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
     }
     if (payload.price > PRICE_MAX) {
       return { ok: false, error: `Максимальная цена: ${PRICE_MAX.toLocaleString('ru-RU')} сум.` };
+    }
+    const oversizedAttachment = getOversizedAttachment(payload.attachments);
+    if (oversizedAttachment) {
+      return { ok: false, error: `Файл «${oversizedAttachment.name}» выше ${ATTACHMENT_MAX_SIZE_MB} МБ.` };
     }
 
     const order: OrderItem = {
@@ -609,6 +576,10 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
     }
     if (description.length > 2000) {
       return { ok: false, error: 'Описание предложения не должно превышать 2000 символов.' };
+    }
+    const oversizedAttachment = getOversizedAttachment(payload.portfolio);
+    if (oversizedAttachment) {
+      return { ok: false, error: `Файл «${oversizedAttachment.name}» выше ${ATTACHMENT_MAX_SIZE_MB} МБ.` };
     }
 
     const durationUnit = normalizeDurationUnit(payload.durationUnit);

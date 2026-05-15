@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/components/AuthProvider';
 import { useChat } from '@/components/ChatProvider';
-import { useOrders } from '@/components/OrdersProvider';
+import { ATTACHMENT_MAX_SIZE_BYTES, ATTACHMENT_MAX_SIZE_MB, useOrders } from '@/components/OrdersProvider';
 import { usePortfolio } from '@/components/PortfolioProvider';
 import { useStatistics } from '@/components/StatisticsProvider';
 import { useUserSettings, generateNickname } from '@/components/UserSettingsProvider';
@@ -179,8 +179,8 @@ export default function SettingsPage() {
 
     let avatarUrl = userSettings?.avatar;
     if (avatarFile) {
-      if (avatarFile.size > 10 * 1024 * 1024) {
-        toast.error('Фото профиля не должно превышать 10 МБ.');
+      if (avatarFile.size > ATTACHMENT_MAX_SIZE_BYTES) {
+        toast.error(`Файл «${avatarFile.name}» выше ${ATTACHMENT_MAX_SIZE_MB} МБ.`);
         return;
       }
       avatarUrl = await readFileAsDataUrl(avatarFile);
@@ -212,6 +212,11 @@ export default function SettingsPage() {
     const normalizedCard = normalizeCardNumber(cardNumber);
     if (!normalizedCard || normalizedCard.length !== 16) {
       toast.error('Введите полный номер карты (16 цифр).');
+      return;
+    }
+
+    if (!cardHolder.trim()) {
+      toast.error('Введите имя держателя карты.');
       return;
     }
 
@@ -474,6 +479,11 @@ export default function SettingsPage() {
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (file) {
+                              if (file.size > ATTACHMENT_MAX_SIZE_BYTES) {
+                                toast.error(`Файл «${file.name}» выше ${ATTACHMENT_MAX_SIZE_MB} МБ.`);
+                                e.currentTarget.value = '';
+                                return;
+                              }
                               setAvatarFile(file);
                               setAvatarRemoved(false);
                             }
@@ -603,11 +613,10 @@ export default function SettingsPage() {
                   placeholder="0000 0000 0000 0000"
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none"
                 />
-                <p className="text-xs text-slate-500 mt-1">Номер хранится локально на этом устройстве.</p>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2">Держатель карты (необязательно)</label>
+                <label className="block text-sm font-medium text-slate-700 mb-2">Держатель карты</label>
                 <input
                   type="text"
                   value={cardHolder}

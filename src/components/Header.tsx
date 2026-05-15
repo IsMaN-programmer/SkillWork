@@ -73,29 +73,14 @@ function writeNotificationIds(userId: string, ids: string[]): void {
 }
 
 function SkillworkLogo({ onClick }: { onClick?: () => void }) {
+  const { theme } = useTheme();
+  const isDark = theme === 'dark';
+
   const content = (
     <>
-      <div className="relative w-9 h-9 rounded-[10px] bg-sky-50 border border-sky-200 shadow-sm">
-        <div className="absolute inset-0 flex items-center justify-center">
-          <svg width="22" height="22" viewBox="0 0 22 22" fill="none">
-            <path
-              d="M3 11 L8 6 L13 11 L8 16 Z"
-              stroke="#0284c7"
-              strokeWidth="1.5"
-              fill="none"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M9 11 L14 6 L19 11 L14 16 Z"
-              stroke="#0f766e"
-              strokeWidth="1.5"
-              fill="none"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity="0.8"
-            />
-          </svg>
+      <div className={`relative w-9 h-9 rounded-[10px] shadow-sm border ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-sky-50 border-sky-200'}`}>
+        <div className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-[10px]">
+          <img src={isDark ? "/logo2.png" : "/logo1.png"} alt="Skillwork" className="w-full h-full object-cover" />
         </div>
       </div>
       <span

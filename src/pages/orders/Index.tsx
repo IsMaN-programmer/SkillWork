@@ -11,6 +11,8 @@ import {
   DURATION_OPTIONS,
   PRICE_MAX,
   PRICE_MIN,
+  ATTACHMENT_MAX_SIZE_BYTES,
+  ATTACHMENT_MAX_SIZE_MB,
   type OfferDurationUnit,
   type OrderItem,
   type OrderPriceType,
@@ -18,6 +20,7 @@ import {
 } from '@/components/OrdersProvider';
 import { getProfileAvatar, getProfileDisplayName } from '@/lib/userProfile';
 import { useUserSettings } from '@/components/UserSettingsProvider';
+import { checkModeration } from '@/lib/moderation';
 
 const PAGE_SIZE = 10;
 const ORDER_TITLE_MAX_LENGTH = 50;
@@ -80,6 +83,7 @@ export default function OrdersPage() {
   const [searchValue, setSearchValue] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [orderSubmitting, setOrderSubmitting] = useState(false);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -98,6 +102,23 @@ export default function OrdersPage() {
   const [proposalSubmitting, setProposalSubmitting] = useState(false);
 
   const action = searchParams.get('action');
+
+  const selectFilesWithinLimit = (fileList: FileList | null, input?: HTMLInputElement): File[] => {
+    const selectedFiles = Array.from(fileList ?? []);
+    if (selectedFiles.length === 0) return [];
+
+    const oversizedFiles = selectedFiles.filter((file) => file.size > ATTACHMENT_MAX_SIZE_BYTES);
+    if (oversizedFiles.length > 0 && input) {
+      input.value = '';
+    }
+    if (oversizedFiles.length === 1) {
+      toast.error(`Файл «${oversizedFiles[0].name}» выше ${ATTACHMENT_MAX_SIZE_MB} МБ.`);
+    } else if (oversizedFiles.length > 1) {
+      toast.error(`Некоторые файлы выше ${ATTACHMENT_MAX_SIZE_MB} МБ и не были добавлены.`);
+    }
+
+    return selectedFiles.filter((file) => file.size <= ATTACHMENT_MAX_SIZE_BYTES);
+  };
 
   const proposalOrder = useMemo(
     () => orders.find((item) => item.id === proposalOrderId) ?? null,
@@ -287,38 +308,59 @@ export default function OrdersPage() {
     }
 
     const numericPrice = Number(price.replace(/\D/g, ''));
-    const attachments = await Promise.all(
-      files.map(async (file) => ({
-        name: file.name,
-        size: file.size,
-        dataUrl: await readFileAsDataUrl(file),
-      }))
-    );
+    setOrderSubmitting(true);
 
-    const result = createOrder(
-      {
-        title,
-        description,
-        category,
-        subcategory,
-        price: numericPrice,
-        priceType,
-        attachments,
-      },
-      user
-    );
+    try {
+      const [isTitleClean, isDescClean] = await Promise.all([
+        checkModeration(title),
+        checkModeration(description)
+      ]);
 
-    if (result.ok === false) {
-      toast.error(result.error);
-      return;
+      if (isTitleClean === false || isDescClean === false) {
+        toast.error('Ваш заказ содержит недопустимый контент и не может быть опубликован.');
+        setOrderSubmitting(false);
+        return;
+      }
+
+      const attachments = await Promise.all(
+        files.map(async (file) => ({
+          name: file.name,
+          size: file.size,
+          dataUrl: await readFileAsDataUrl(file),
+        }))
+      );
+
+      const result = createOrder(
+        {
+          title,
+          description,
+          category,
+          subcategory,
+          price: numericPrice,
+          priceType,
+          attachments,
+        },
+        user
+      );
+
+      if (result.ok === false) {
+        toast.error(result.error);
+        setOrderSubmitting(false);
+        return;
+      }
+
+      toast.success('Заказ успешно размещен.');
+      incrementOrders(user.id);
+      resetForm();
+      setShowCreateForm(false);
+      setCurrentPage(1);
+      clearActionQuery();
+    } catch (error) {
+      console.error(error);
+      toast.error('Произошла ошибка при публикации заказа.');
+    } finally {
+      setOrderSubmitting(false);
     }
-
-    toast.success('Заказ успешно размещен.');
-    incrementOrders(user.id);
-    resetForm();
-    setShowCreateForm(false);
-    setCurrentPage(1);
-    clearActionQuery();
   };
 
   const submitProposal = async () => {
@@ -529,9 +571,10 @@ export default function OrdersPage() {
                 <input
                   type="file"
                   multiple
-                  onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+                  onChange={(e) => setFiles(selectFilesWithinLimit(e.target.files, e.currentTarget))}
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-300 file:cursor-pointer file:underline file:underline-offset-2 file:decoration-slate-500"
                 />
+                <p className="text-xs text-slate-500 mt-1">Максимальный размер файла: {ATTACHMENT_MAX_SIZE_MB} МБ.</p>
               </div>
             </div>
 
@@ -587,9 +630,10 @@ export default function OrdersPage() {
               <button
                 type="button"
                 onClick={submitOrder}
-                className="px-5 py-2.5 rounded-xl bg-sky-600 text-white hover:bg-sky-700 transition-colors"
+                disabled={orderSubmitting}
+                className="px-5 py-2.5 rounded-xl bg-sky-600 text-white hover:bg-sky-700 transition-colors disabled:opacity-70 disabled:cursor-not-allowed"
               >
-                Разместить заказ
+                {orderSubmitting ? 'Публикация...' : 'Разместить заказ'}
               </button>
               <button
                 type="button"
@@ -827,9 +871,10 @@ export default function OrdersPage() {
                   <input
                     type="file"
                     multiple
-                    onChange={(event) => setProposalPortfolioFiles(Array.from(event.target.files ?? []))}
+                    onChange={(event) => setProposalPortfolioFiles(selectFilesWithinLimit(event.target.files, event.currentTarget))}
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-300 file:cursor-pointer file:underline file:underline-offset-2 file:decoration-slate-500"
                   />
+                  <p className="text-xs text-slate-500 mt-1">Максимальный размер файла: {ATTACHMENT_MAX_SIZE_MB} МБ.</p>
 
                   {!!proposalPortfolioFiles.length && (
                     <div className="mt-3 flex flex-wrap gap-2">

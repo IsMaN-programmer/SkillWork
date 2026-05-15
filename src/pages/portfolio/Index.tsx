@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '@/components/AuthProvider';
 import { usePortfolio, type PortfolioItem, type PortfolioMedia } from '@/components/PortfolioProvider';
 import { useStatistics } from '@/components/StatisticsProvider';
-import { ORDER_CATEGORY_OPTIONS, useOrders } from '@/components/OrdersProvider';
+import { ATTACHMENT_MAX_SIZE_BYTES, ATTACHMENT_MAX_SIZE_MB, ORDER_CATEGORY_OPTIONS, useOrders } from '@/components/OrdersProvider';
 import { toast } from 'sonner';
 import { Trash2, Edit, Plus, X, Upload, Image as ImageIcon, ChevronLeft, ChevronRight, TrendingUp, Eye, Briefcase } from 'lucide-react';
 
@@ -106,15 +106,14 @@ export default function PortfolioPage() {
     }
 
     // Check file sizes
-    const maxSize = 50 * 1024 * 1024; // 50MB
     for (const file of mediaFiles) {
-      if (file.size > maxSize) {
-        toast.error(`Файл ${file.name} превышает лимит 50 МБ.`);
+      if (file.size > ATTACHMENT_MAX_SIZE_BYTES) {
+        toast.error(`Файл «${file.name}» выше ${ATTACHMENT_MAX_SIZE_MB} МБ.`);
         return;
       }
     }
-    if (coverFile && coverFile.size > maxSize) {
-      toast.error('Обложка превышает лимит 50 МБ.');
+    if (coverFile && coverFile.size > ATTACHMENT_MAX_SIZE_BYTES) {
+      toast.error(`Файл «${coverFile.name}» выше ${ATTACHMENT_MAX_SIZE_MB} МБ.`);
       return;
     }
 
@@ -177,7 +176,31 @@ export default function PortfolioPage() {
 
   const handleMediaChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
-    setMediaFiles((prev) => [...prev, ...files]);
+    const oversizedFiles = files.filter((file) => file.size > ATTACHMENT_MAX_SIZE_BYTES);
+    if (oversizedFiles.length > 0) {
+      e.currentTarget.value = '';
+    }
+    if (oversizedFiles.length === 1) {
+      toast.error(`Файл «${oversizedFiles[0].name}» выше ${ATTACHMENT_MAX_SIZE_MB} МБ.`);
+    } else if (oversizedFiles.length > 1) {
+      toast.error(`Некоторые файлы выше ${ATTACHMENT_MAX_SIZE_MB} МБ и не были добавлены.`);
+    }
+    const validFiles = files.filter((file) => file.size <= ATTACHMENT_MAX_SIZE_BYTES);
+    setMediaFiles((prev) => [...prev, ...validFiles]);
+  };
+
+  const handleCoverChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    if (!file) {
+      setCoverFile(null);
+      return;
+    }
+    if (file.size > ATTACHMENT_MAX_SIZE_BYTES) {
+      toast.error(`Файл «${file.name}» выше ${ATTACHMENT_MAX_SIZE_MB} МБ.`);
+      e.currentTarget.value = '';
+      return;
+    }
+    setCoverFile(file);
   };
 
   const removeMediaFile = (index: number) => {
@@ -596,7 +619,7 @@ export default function PortfolioPage() {
                     <input
                       type="file"
                       accept="image/*"
-                      onChange={(e) => setCoverFile(e.target.files?.[0] || null)}
+                      onChange={handleCoverChange}
                       className="hidden"
                     />
                   </label>

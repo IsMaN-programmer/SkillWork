@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 export interface PortfolioMedia {
   id: string;
@@ -44,6 +44,11 @@ const MAX_TITLE_LENGTH = 40;
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 
 const PortfolioContext = createContext<PortfolioContextType | undefined>(undefined);
+
+function getOversizedMediaFile(files: Array<Pick<PortfolioMedia, 'name' | 'size'>>): Pick<PortfolioMedia, 'name' | 'size'> | null {
+  const oversized = files.find((file) => Number(file.size) > MAX_FILE_SIZE);
+  return oversized || null;
+}
 
 function normalizePortfolioItem(input: Partial<PortfolioItem>): PortfolioItem | null {
   if (!input?.id || !input?.userId || !input?.title) return null;
@@ -121,10 +126,9 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     }
 
     // Check file sizes
-    for (const file of payload.media) {
-      if (file.size > MAX_FILE_SIZE) {
-        return { ok: false, error: `Файл ${file.name} превышает лимит 50 МБ.` };
-      }
+    const oversizedFile = getOversizedMediaFile(payload.media);
+    if (oversizedFile) {
+      return { ok: false, error: `Файл «${oversizedFile.name}» выше 50 МБ.` };
     }
 
     const item: PortfolioItem = {
@@ -167,6 +171,12 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       }
       if (payload.title.length > MAX_TITLE_LENGTH) {
         return { ok: false, error: `Название не должно превышать ${MAX_TITLE_LENGTH} символов.` };
+      }
+    }
+    if (payload.media) {
+      const oversizedFile = getOversizedMediaFile(payload.media);
+      if (oversizedFile) {
+        return { ok: false, error: `Файл «${oversizedFile.name}» выше 50 МБ.` };
       }
     }
 

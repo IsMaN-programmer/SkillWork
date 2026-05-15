@@ -23,11 +23,15 @@ import {
   DURATION_OPTIONS,
   PRICE_MAX,
   PRICE_MIN,
+  ATTACHMENT_MAX_SIZE_BYTES,
+  ATTACHMENT_MAX_SIZE_MB,
   useOrders,
 } from '@/components/OrdersProvider';
 import { useChat } from '@/components/ChatProvider';
 import { useUserSettings } from '@/components/UserSettingsProvider';
 import { getProfileAvatar, getProfileDisplayName } from '@/lib/userProfile';
+
+const paymentQrImage = new URL('../../../qr1.PNG', import.meta.url).href;
 
 function formatDateTime(value: string): string {
   return new Date(value).toLocaleString('ru-RU', {
@@ -88,6 +92,10 @@ function calculatePayout(value: number): number {
   return Math.max(0, Math.floor(value * 0.9));
 }
 
+function calculateRefund(value: number): number {
+  return Math.max(0, Math.floor(value * 0.98));
+}
+
 function validatePrice(price: string): { ok: boolean; error?: string } {
   const num = Number(price.replace(/\D/g, ''));
   if (!Number.isFinite(num) || num === 0) return { ok: false, error: 'Введите цену' };
@@ -134,6 +142,23 @@ function readFileAsDataUrl(file: File): Promise<string | undefined> {
     reader.onerror = () => resolve(undefined);
     reader.readAsDataURL(file);
   });
+}
+
+function selectFilesWithinLimit(fileList: FileList | null, input?: HTMLInputElement): File[] {
+  const selectedFiles = Array.from(fileList ?? []);
+  if (selectedFiles.length === 0) return [];
+
+  const oversizedFiles = selectedFiles.filter((file) => file.size > ATTACHMENT_MAX_SIZE_BYTES);
+  if (oversizedFiles.length > 0 && input) {
+    input.value = '';
+  }
+  if (oversizedFiles.length === 1) {
+    toast.error(`Файл «${oversizedFiles[0].name}» выше ${ATTACHMENT_MAX_SIZE_MB} МБ.`);
+  } else if (oversizedFiles.length > 1) {
+    toast.error(`Некоторые файлы выше ${ATTACHMENT_MAX_SIZE_MB} МБ и не были добавлены.`);
+  }
+
+  return selectedFiles.filter((file) => file.size <= ATTACHMENT_MAX_SIZE_BYTES);
 }
 
 const CONTRACT_SENT_SYSTEM_TEXT = 'Фрилансер отправил договор на проверку.';
@@ -1199,6 +1224,14 @@ export default function ChatPage() {
                               <textarea
                                 value={editingText}
                                 onChange={(e) => setEditingText(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && !e.shiftKey) {
+                                    e.preventDefault();
+                                    if (editingText.trim()) handleSaveEdit();
+                                  } else if (e.key === 'Escape') {
+                                    handleCancelEdit();
+                                  }
+                                }}
                                 className="w-full min-h-[60px] px-3 py-2 rounded-lg border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none resize-y text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-cyan-500/20"
                               />
                               <div className="flex gap-2">
@@ -1321,6 +1354,14 @@ export default function ChatPage() {
                     <textarea
                       value={messageText}
                       onChange={(event) => setMessageText(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' && !event.shiftKey) {
+                          event.preventDefault();
+                          if (canSend && (messageText.trim() || messageFiles.length > 0)) {
+                            handleSend();
+                          }
+                        }
+                      }}
                       placeholder="Введите сообщение"
                       disabled={!canSend}
                       className="flex-1 min-h-[84px] px-4 py-2.5 rounded-xl border border-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 outline-none resize-y disabled:bg-slate-100 disabled:text-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-cyan-400 dark:focus:ring-cyan-500/20 dark:disabled:bg-slate-900/60"
@@ -1333,7 +1374,7 @@ export default function ChatPage() {
                           type="file"
                           multiple
                           disabled={!canSend}
-                          onChange={(event) => setMessageFiles(Array.from(event.target.files ?? []))}
+                          onChange={(event) => setMessageFiles(selectFilesWithinLimit(event.target.files, event.currentTarget))}
                           className="hidden"
                         />
                       </label>
@@ -1575,8 +1616,8 @@ export default function ChatPage() {
               <p>Обе стороны могут отменить заказ при взаимном согласии. Рейтинг при отмене не изменится.</p>
               <p>Покупатель оплачивает полную сумму на Skillwork. Деньги хранятся у Skillwork до завершения заказа.</p>
               <p>После подтверждения результата деньги перечисляются фрилансеру и возврат невозможен.</p>
-              <p>При отмене заказа вся сумма возвращается покупателю.</p>
-              <p>Комиссия Skillwork для фрилансера составляет 10%, покупатель комиссию не платит.</p>
+              <p>При отмене заказа по взаимному согласию покупателю возвращается 98% суммы, 2% забирает компания Skillwork.</p>
+              <p>Комиссия Skillwork для фрилансера составляет 10%.</p>
               <p>Запрещено переводить общение в сторонние соцсети (Telegram, Facebook, Instagram и др.) — нарушение ведет к бану.</p>
               <p>Нажимая «Принять», вы подтверждаете доверие и согласие на условия договора.</p>
             </div>
@@ -1623,18 +1664,15 @@ export default function ChatPage() {
 
           <div className="p-5 space-y-4 text-sm text-slate-700">
             <div className="flex flex-col items-center gap-3">
-              <div className="w-40 h-40 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500">
-                QR
+              <div className="w-44 h-44 rounded-2xl bg-white border border-slate-200 p-2">
+                <img src={paymentQrImage} alt="QR код для оплаты Skillwork" className="w-full h-full object-contain rounded-xl" />
               </div>
-              <div className="text-center">
-                <p className="text-xs text-slate-500">Карта Skillwork</p>
-                <p className="text-sm font-semibold">5217 3959 0505 3502</p>
-              </div>
+              <p className="text-sm font-semibold text-slate-900">Skillwork</p>
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
               Покупатель оплачивает {formatPrice(deal.contract.price)} на Skillwork. Деньги будут храниться до завершения заказа.
-              При отмене заказa сумма возвращается покупателю.
+              При отмене заказа покупателю возвращается {formatPrice(calculateRefund(deal.contract.price))} (98%), 2% забирает компания Skillwork.
             </div>
           </div>
 
@@ -1664,7 +1702,7 @@ export default function ChatPage() {
           <div className="flex items-start justify-between gap-3 p-5 border-b border-slate-200">
             <div>
               <h2 className="text-xl font-semibold text-slate-900">Сдать окончательную работу</h2>
-              <p className="text-sm text-slate-600 mt-1">Загрузите файлы или оставьте ссылку.</p>
+              <p className="text-sm text-slate-600 mt-1">Выберите один из трех способов отправки работы (или все сразу).</p>
             </div>
             <button
               type="button"
@@ -1682,9 +1720,10 @@ export default function ChatPage() {
               <input
                 type="file"
                 multiple
-                onChange={(event) => setDeliveryFiles(Array.from(event.target.files ?? []))}
+                onChange={(event) => setDeliveryFiles(selectFilesWithinLimit(event.target.files, event.currentTarget))}
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-300 file:cursor-pointer file:underline file:underline-offset-2 file:decoration-slate-500"
               />
+              <p className="text-xs text-slate-500 mt-1">Максимальный размер файла: {ATTACHMENT_MAX_SIZE_MB} МБ.</p>
               {!!deliveryFiles.length && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {deliveryFiles.map((file) => (
@@ -1727,7 +1766,8 @@ export default function ChatPage() {
             <button
               type="button"
               onClick={handleSubmitDelivery}
-              className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+              disabled={!deliveryFiles.length && !deliveryLink.trim() && !deliveryNote.trim()}
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Сдать заказ
             </button>

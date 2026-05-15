@@ -25,6 +25,10 @@ function calculatePayout(value: number): number {
   return Math.max(0, Math.floor(value * 0.9));
 }
 
+function calculateRefund(value: number): number {
+  return Math.max(0, Math.floor(value * 0.98));
+}
+
 function addDuration(start: Date, value: number, unit: 'day' | 'week' | 'month'): Date {
   const next = new Date(start);
   if (unit === 'week') {
@@ -124,7 +128,7 @@ export default function AdminPage() {
   const moderationOrders = useMemo(() => {
     const query = moderationSearch.trim().toLowerCase();
     return orders.filter((order) => {
-      if (order.deal?.phase === 'completed') return false;
+      if (order.status === 'closed' || order.deal?.phase === 'completed' || order.deal?.phase === 'cancelled') return false;
       if (!query) return true;
       return order.title.toLowerCase().includes(query);
     });
@@ -237,6 +241,7 @@ export default function AdminPage() {
                         <p className="text-xs text-slate-500">Покупатель: {buyerName}</p>
                         <p className="text-xs text-slate-500">Фрилансер: {freelancerName}</p>
                         <p className="text-xs text-slate-500">Сумма: {formatPrice(deal.payment?.amount || 0)}</p>
+                        <p className="text-xs text-slate-500">Держатель карты: {buyerSettings?.cardHolder || 'Не указан'}</p>
                       </div>
                       <div className="flex flex-wrap gap-2">
                         <button
@@ -302,6 +307,7 @@ export default function AdminPage() {
                           К выплате: {formatPrice(calculatePayout(deal.payment?.amount || 0))}
                         </p>
                         <p className="text-xs text-slate-500">Карта: {formatCardNumber(freelancerSettings?.cardNumber)}</p>
+                        <p className="text-xs text-slate-500">Держатель карты: {freelancerSettings?.cardHolder || 'Не указан'}</p>
                       </div>
                       <div className="flex flex-wrap gap-2">
                         <button
@@ -341,6 +347,9 @@ export default function AdminPage() {
                 if (!deal) return null;
                 const buyerSettings = getSettings(deal.buyerId);
                 const buyerName = getProfileDisplayName(order.createdBy.email, buyerSettings);
+                const paymentAmount = deal.payment?.amount || 0;
+                const refundAmount = calculateRefund(paymentAmount);
+                const refundFee = paymentAmount - refundAmount;
                 return (
                   <div key={order.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -348,8 +357,10 @@ export default function AdminPage() {
                         <p className="text-sm font-semibold text-slate-900">Возврат покупателю</p>
                         <p className="text-xs text-slate-500">Заказ: {order.title}</p>
                         <p className="text-xs text-slate-500">Покупатель: {buyerName}</p>
-                        <p className="text-xs text-slate-500">К возврату: {formatPrice(deal.payment?.amount || 0)}</p>
+                        <p className="text-xs text-slate-500">К возврату (98%): {formatPrice(refundAmount)}</p>
+                        <p className="text-xs text-slate-500">2% забирает компания Skillwork: {formatPrice(refundFee)}</p>
                         <p className="text-xs text-slate-500">Карта: {formatCardNumber(buyerSettings?.cardNumber)}</p>
+                        <p className="text-xs text-slate-500">Держатель карты: {buyerSettings?.cardHolder || 'Не указан'}</p>
                       </div>
                       <div className="flex flex-wrap gap-2">
                         <button

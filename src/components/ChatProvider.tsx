@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { checkModeration } from '@/lib/moderation';
 
 export interface ChatAttachment {
   id: string;
@@ -212,6 +213,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const [messages, setMessages] = useState<ChatMessage[]>(() => readMessages());
   const [presence, setPresence] = useState<Record<string, string>>(() => readPresence());
 
+
+
   useEffect(() => {
     writeConversations(conversations);
   }, [conversations]);
@@ -318,6 +321,45 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         )
         .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
     );
+
+    if (text) {
+      void (async () => {
+        try {
+          const isClean = await checkModeration(text);
+          
+          // If explicitly flagged as UNSAFE by Gemini
+          if (isClean === false) {
+            console.warn('[Chat Moderation] VIOLATION FOUND! Deleting message and injecting alert.');
+
+            // 1. Atomic atomic deletion and alert injection
+            setMessages((current) => {
+              const filtered = current.filter((m) => m.id !== message.id);
+              const systemAlert: ChatMessage = {
+                id: crypto.randomUUID(),
+                conversationId,
+                senderId: 'system',
+                text: 'Сообщение удалено за нарушение правил (недопустимый контент).',
+                attachments: [],
+                createdAt: new Date().toISOString(),
+                kind: 'system',
+              };
+              return [...filtered, systemAlert];
+            });
+
+            // 2. Update conversation timestamp
+            setConversations((prev) =>
+              prev.map((item) =>
+                item.id === conversationId
+                  ? { ...item, lastMessageAt: new Date().toISOString() }
+                  : item
+              )
+            );
+          }
+        } catch (err) {
+          console.error('[Chat Moderation] Error during inline check:', err);
+        }
+      })();
+    }
 
     return { ok: true };
   };

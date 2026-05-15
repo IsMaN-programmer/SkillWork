@@ -84,6 +84,19 @@ export default function ProjectsPage() {
   const [expandedOffers, setExpandedOffers] = useState<Record<string, boolean>>({});
   const [expandedDealDetails, setExpandedDealDetails] = useState<Record<string, boolean>>({});
 
+  const handleDownloadOfferFile = (fileName: string, dataUrl?: string) => {
+    if (!dataUrl) {
+      toast.error('Файл недоступен для скачивания. Попросите фрилансера прикрепить его заново.');
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
   const entries = useMemo<ProjectEntry[]>(() => {
     if (!user) return [];
 
@@ -366,29 +379,29 @@ export default function ProjectsPage() {
 
                                  <p className="text-sm text-slate-700 mt-3 whitespace-pre-wrap">{offer.description}</p>
 
-                                <div className="mt-3 flex items-start justify-between gap-3 flex-wrap">
+                                <div className="mt-3 flex items-end justify-between gap-3 flex-wrap">
                                   <div className="flex-1 min-w-0">
                                     {offer.portfolio.length > 0 ? (
                                       <div className="flex flex-wrap gap-2">
                                         {offer.portfolio.map((file) =>
                                           file.dataUrl ? (
-                                            <a
+                                            <button
+                                              type="button"
                                               key={file.id}
-                                              href={file.dataUrl}
-                                              download={file.name}
-                                              target="_blank"
-                                              rel="noreferrer"
+                                              onClick={() => handleDownloadOfferFile(file.name, file.dataUrl)}
                                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs hover:bg-slate-100 transition-colors"
                                             >
                                               {file.name}
-                                            </a>
+                                            </button>
                                           ) : (
-                                            <span
+                                            <button
+                                              type="button"
                                               key={file.id}
+                                              onClick={() => handleDownloadOfferFile(file.name, file.dataUrl)}
                                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-400 text-xs"
                                             >
                                               {file.name}
-                                            </span>
+                                            </button>
                                           )
                                         )}
                                       </div>
@@ -400,7 +413,7 @@ export default function ProjectsPage() {
                                   <button
                                     type="button"
                                     onClick={() => openChatWithFreelancer(item.order, offer.userId)}
-                                    className="px-4 py-2 rounded-lg bg-sky-600 text-white text-sm hover:bg-sky-700 transition-colors"
+                                    className="self-end px-4 py-2 rounded-lg bg-sky-600 text-white text-sm hover:bg-sky-700 transition-colors"
                                   >
                                     Чат
                                   </button>
