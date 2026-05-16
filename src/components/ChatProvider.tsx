@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { checkModeration } from '@/lib/moderation';
+import { useAuth } from './AuthProvider';
 
 export interface ChatAttachment {
   id: string;
@@ -212,6 +213,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const [conversations, setConversations] = useState<ChatConversation[]>(() => readConversations());
   const [messages, setMessages] = useState<ChatMessage[]>(() => readMessages());
   const [presence, setPresence] = useState<Record<string, string>>(() => readPresence());
+  const { recordWarning } = useAuth();
 
 
 
@@ -306,6 +308,18 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       kind: 'user',
     };
 
+    if (text && !checkModeration(text)) {
+      const { warnings, bannedUntil } = recordWarning(senderId);
+      const isBanned = bannedUntil && new Date(bannedUntil) > new Date();
+      
+      let error = `В сообщении обнаружен недопустимый контент. Предупреждение ${warnings}/3.`;
+      if (isBanned) {
+        error = `Аккаунт заблокирован на 1 час за многократные нарушения.`;
+      }
+      
+      return { ok: false, error };
+    }
+
     const now = new Date().toISOString();
     setMessages((prev) => [...prev, message]);
     setConversations((prev) =>
@@ -322,44 +336,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
     );
 
-    if (text) {
-      void (async () => {
-        try {
-          const isClean = await checkModeration(text);
-          
-          // If explicitly flagged as UNSAFE by Gemini
-          if (isClean === false) {
-            console.warn('[Chat Moderation] VIOLATION FOUND! Deleting message and injecting alert.');
 
-            // 1. Atomic atomic deletion and alert injection
-            setMessages((current) => {
-              const filtered = current.filter((m) => m.id !== message.id);
-              const systemAlert: ChatMessage = {
-                id: crypto.randomUUID(),
-                conversationId,
-                senderId: 'system',
-                text: 'Сообщение удалено за нарушение правил (недопустимый контент).',
-                attachments: [],
-                createdAt: new Date().toISOString(),
-                kind: 'system',
-              };
-              return [...filtered, systemAlert];
-            });
-
-            // 2. Update conversation timestamp
-            setConversations((prev) =>
-              prev.map((item) =>
-                item.id === conversationId
-                  ? { ...item, lastMessageAt: new Date().toISOString() }
-                  : item
-              )
-            );
-          }
-        } catch (err) {
-          console.error('[Chat Moderation] Error during inline check:', err);
-        }
-      })();
-    }
 
     return { ok: true };
   };

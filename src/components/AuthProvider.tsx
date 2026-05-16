@@ -10,6 +10,8 @@ type StoredUser = {
   createdAt: string;
   role: UserRole;
   isAdmin?: boolean;
+  warnings?: number;
+  bannedUntil?: string | null;
 };
 
 export type AuthUser = Omit<StoredUser, 'password'>;
@@ -32,6 +34,7 @@ interface AuthContextType {
   deleteAccount: (userId: string, password: string) => { ok: boolean; error?: string };
   getUserById: (userId: string) => AuthUser | null;
   requireAuth: (featureName?: string) => boolean;
+  recordWarning: (userId: string) => { warnings: number; bannedUntil: string | null };
 }
 
 const USERS_KEY = 'skillwork.local.users';
@@ -53,6 +56,8 @@ function toAuthUser(user: StoredUser): AuthUser {
     createdAt: user.createdAt,
     role: user.role,
     isAdmin: user.isAdmin === true,
+    warnings: user.warnings || 0,
+    bannedUntil: user.bannedUntil || null,
   };
 }
 
@@ -71,8 +76,10 @@ function readUsers(): StoredUser[] {
         createdAt: (item.createdAt as string) || new Date().toISOString(),
         role: item.role === 'freelancer' ? 'freelancer' : 'buyer',
         isAdmin: item.isAdmin === true,
+        warnings: item.warnings || 0,
+        bannedUntil: item.bannedUntil || null,
       }));
-  } catch {
+} catch {
     return [];
   }
 }
@@ -233,6 +240,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       createdAt: new Date().toISOString(),
       role: 'buyer',
       isAdmin: false,
+      warnings: 0,
+      bannedUntil: null,
     };
 
     setUsers((prev) => [...prev, created]);
@@ -368,6 +377,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       deleteAccount,
       getUserById,
       requireAuth,
+      recordWarning: (userId: string) => {
+        let updated: StoredUser | null = null;
+        const nextUsers = users.map((u) => {
+          if (u.id !== userId) return u;
+          const warnings = (u.warnings || 0) + 1;
+          let bannedUntil = u.bannedUntil || null;
+          
+          if (warnings % 3 === 0) {
+            const date = new Date();
+            date.setHours(date.getHours() + 1);
+            bannedUntil = date.toISOString();
+          }
+          
+          updated = { ...u, warnings, bannedUntil };
+          return updated;
+        });
+
+        if (updated) {
+          setUsers(nextUsers);
+          if (user && user.id === userId) {
+            setUser(toAuthUser(updated));
+          }
+          return { warnings: (updated as StoredUser).warnings || 0, bannedUntil: (updated as StoredUser).bannedUntil || null };
+        }
+        return { warnings: 0, bannedUntil: null };
+      },
     }),
     [user, users]
   );

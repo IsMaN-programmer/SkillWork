@@ -168,6 +168,39 @@ const FREELANCER_CANCEL_REQUEST_SYSTEM_TEXT = 'Фрилансер предлож
 
 export default function ChatPage() {
   const { user, isLoggedIn, getUserById } = useAuth();
+
+  const isBanned = user?.bannedUntil && new Date(user.bannedUntil) > new Date();
+
+  if (isBanned) {
+    const timeLeft = user.bannedUntil ? Math.ceil((new Date(user.bannedUntil).getTime() - new Date().getTime()) / 60000) : 0;
+    
+    return (
+      <div className="min-h-screen bg-background text-foreground pt-20 px-6 pb-10 flex items-center justify-center">
+        <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-red-200 p-8 text-center">
+          <div className="w-20 h-20 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-6">
+            <Ban className="w-10 h-10 text-red-600" />
+          </div>
+          <h1 className="text-2xl font-bold text-gray-900 mb-4">Доступ ограничен</h1>
+          <p className="text-gray-600 mb-6">
+            Ваш доступ к чату временно заблокирован за нарушение правил платформы. 
+            Пожалуйста, соблюдайте правила общения и не используйте запрещенные слова или внешние ссылки.
+          </p>
+          <div className="bg-red-50 rounded-xl p-4 mb-8">
+            <p className="text-sm text-red-700 font-medium">
+              До разблокировки осталось: <span className="font-bold">{timeLeft} {plural(timeLeft, 'минута', 'минуты', 'минут')}</span>
+            </p>
+          </div>
+          <Link 
+            to="/"
+            className="inline-flex items-center justify-center px-6 py-3 bg-gray-900 text-white rounded-xl font-medium hover:bg-gray-800 transition-colors w-full"
+          >
+            Вернуться на главную
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   const {
     orders,
     requestContract,

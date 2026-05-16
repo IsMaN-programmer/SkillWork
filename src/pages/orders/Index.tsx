@@ -71,7 +71,7 @@ function readFileAsDataUrl(file: File): Promise<string | undefined> {
 }
 
 export default function OrdersPage() {
-  const { user, isLoggedIn, role, setRole, requireAuth, getUserById } = useAuth();
+  const { user, isLoggedIn, role, setRole, requireAuth, getUserById, recordWarning } = useAuth();
   const { orders, createOrder, submitOffer, incrementViews } = useOrders();
   const { incrementOrders, incrementOffers } = useStatistics();
   const { getSettings } = useUserSettings();
@@ -124,6 +124,38 @@ export default function OrdersPage() {
     () => orders.find((item) => item.id === proposalOrderId) ?? null,
     [orders, proposalOrderId]
   );
+
+  const isBanned = user?.bannedUntil && new Date(user.bannedUntil) > new Date();
+
+  if (isBanned) {
+    const timeLeft = user.bannedUntil ? Math.ceil((new Date(user.bannedUntil).getTime() - new Date().getTime()) / 60000) : 0;
+    
+    return (
+      <div className="min-h-screen bg-background text-foreground pt-20 px-6 pb-10 flex items-center justify-center">
+        <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-red-200 p-8 text-center">
+          <div className="w-20 h-20 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-6">
+            <X className="w-10 h-10 text-red-600" />
+          </div>
+          <h1 className="text-2xl font-bold text-gray-900 mb-4">Аккаунт заблокирован</h1>
+          <p className="text-gray-600 mb-6">
+            Вы были временно заблокированы за нарушение правил модерации (недопустимый контент). 
+            Блокировка действует на разделы «Чат» и «Заказы».
+          </p>
+          <div className="bg-red-50 rounded-xl p-4 mb-8">
+            <p className="text-sm text-red-700 font-medium">
+              До разблокировки осталось: <span className="font-bold">{timeLeft} {plural(timeLeft, 'минута', 'минуты', 'минут')}</span>
+            </p>
+          </div>
+          <Link 
+            to="/"
+            className="inline-flex items-center justify-center px-6 py-3 bg-gray-900 text-white rounded-xl font-medium hover:bg-gray-800 transition-colors w-full"
+          >
+            Вернуться на главную
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   const subcategoryOptions = useMemo(() => {
     const found = ORDER_CATEGORY_OPTIONS.find((item) => item.category === category);
@@ -311,13 +343,19 @@ export default function OrdersPage() {
     setOrderSubmitting(true);
 
     try {
-      const [isTitleClean, isDescClean] = await Promise.all([
-        checkModeration(title),
-        checkModeration(description)
-      ]);
+      const isTitleClean = checkModeration(title);
+      const isDescClean = checkModeration(description);
 
-      if (isTitleClean === false || isDescClean === false) {
-        toast.error('Ваш заказ содержит недопустимый контент и не может быть опубликован.');
+      if (!isTitleClean || !isDescClean) {
+        const { warnings, bannedUntil } = recordWarning(user.id);
+        const isBannedNow = bannedUntil && new Date(bannedUntil) > new Date();
+        
+        if (isBannedNow) {
+          toast.error('Аккаунт заблокирован на 1 час за многократные нарушения.');
+        } else {
+          toast.error(`Ваш заказ содержит недопустимый контент. Предупреждение ${warnings}/3.`);
+        }
+        
         setOrderSubmitting(false);
         return;
       }

@@ -78,10 +78,13 @@ function SkillworkLogo({ onClick }: { onClick?: () => void }) {
 
   const content = (
     <>
-      <div className={`relative w-9 h-9 rounded-[10px] shadow-sm border ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-sky-50 border-sky-200'}`}>
-        <div className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-[10px]">
-          <img src={isDark ? "/logo2.png" : "/logo1.png"} alt="Skillwork" className="w-full h-full object-cover" />
-        </div>
+      <div className={`relative w-9 h-9 rounded-[10px] shadow-lg border flex items-center justify-center overflow-hidden ${isDark ? 'bg-slate-900 border-cyan-500/30 shadow-cyan-500/20' : 'bg-white border-sky-200 shadow-sky-500/10'}`}>
+        <svg viewBox="0 0 24 24" className="w-6 h-6" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M12 2L3 7V17L12 22L21 17V7L12 2Z" stroke={isDark ? "#22d3ee" : "#0284c7"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+          <path d="M12 22V12" stroke={isDark ? "#22d3ee" : "#0284c7"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+          <path d="M21 7L12 12L3 7" stroke={isDark ? "#22d3ee" : "#0284c7"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+          <circle cx="12" cy="12" r="3" fill={isDark ? "#22d3ee" : "#0284c7"} fillOpacity="0.3" stroke={isDark ? "#22d3ee" : "#0284c7"} strokeWidth="1"/>
+        </svg>
       </div>
       <span
         className="text-xl font-bold tracking-widest"
