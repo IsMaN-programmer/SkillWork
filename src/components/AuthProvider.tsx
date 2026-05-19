@@ -377,14 +377,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       deleteAccount,
       getUserById,
       requireAuth,
-      recordWarning: (userId: string) => {
+       recordWarning: (userId: string) => {
         let updated: StoredUser | null = null;
         const nextUsers = users.map((u) => {
           if (u.id !== userId) return u;
-          const warnings = (u.warnings || 0) + 1;
-          let bannedUntil = u.bannedUntil || null;
           
-          if (warnings % 3 === 0) {
+          const isCurrentlyBanned = u.bannedUntil && new Date(u.bannedUntil) > new Date();
+          const isBanExpired = u.bannedUntil && new Date(u.bannedUntil) <= new Date();
+          let bannedUntil = isCurrentlyBanned ? u.bannedUntil : null;
+          const baseWarnings = isCurrentlyBanned ? 0 : (isBanExpired ? 0 : (u.warnings || 0));
+          const warnings = isCurrentlyBanned ? 0 : baseWarnings + 1;
+          
+          if (warnings > 0 && warnings % 3 === 0) {
             const date = new Date();
             date.setHours(date.getHours() + 1);
             bannedUntil = date.toISOString();

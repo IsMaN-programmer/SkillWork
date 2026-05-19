@@ -26,15 +26,25 @@ export function checkModeration(text: string): boolean {
   const compressed = normalized.replace(/[^\p{L}\p{N}]+/gu, '');
   
   // 3. Mixed alphabet normalizations (visual lookalikes)
-  const toCyrillicMap: Record<string, string> = {
-    'a': 'а', 'b': 'в', 'c': 'с', 'e': 'е', 'h': 'н', 'k': 'к', 'm': 'м', 'o': 'о', 'p': 'р', 't': 'т', 'x': 'х', 'y': 'у'
-  };
-  const toCyrillic = compressed.replace(/[abcehkmoptxy]/g, m => toCyrillicMap[m] || m);
+  // Do NOT transliterate if text is primarily Latin alphabet (English words)
+  // Only do Cyrillic transliteration if the text has Cyrillic characters
+  const hasCyrillic = /[а-яё]/i.test(trimmed);
   
-  const toLatinMap: Record<string, string> = {
-    'а': 'a', 'в': 'b', 'с': 'c', 'е': 'e', 'н': 'h', 'к': 'k', 'м': 'm', 'о': 'o', 'р': 'p', 'т': 't', 'х': 'x', 'у': 'y'
-  };
-  const toLatin = compressed.replace(/[авсенкмортху]/g, m => toLatinMap[m] || m);
+  let toCyrillic = compressed;
+  if (hasCyrillic) {
+    const toCyrillicMap: Record<string, string> = {
+      'a': 'а', 'b': 'в', 'c': 'с', 'e': 'е', 'h': 'н', 'k': 'к', 'm': 'м', 'o': 'о', 'p': 'р', 't': 'т', 'x': 'х', 'y': 'у'
+    };
+    toCyrillic = compressed.replace(/[abcehkmoptxy]/g, m => toCyrillicMap[m] || m);
+  }
+  
+  let toLatin = compressed;
+  if (hasCyrillic) {
+    const toLatinMap: Record<string, string> = {
+      'а': 'a', 'в': 'b', 'с': 'c', 'е': 'e', 'н': 'h', 'к': 'k', 'м': 'm', 'о': 'o', 'р': 'p', 'т': 't', 'х': 'x', 'у': 'y'
+    };
+    toLatin = compressed.replace(/[авсенкмортху]/g, m => toLatinMap[m] || m);
+  }
 
   // Array of variations to check
   const textsToCheck = [normalized, compressed, toCyrillic, toLatin];
@@ -44,7 +54,13 @@ export function checkModeration(text: string): boolean {
     if (badWord.length < 3 && !['хуй', 'хер', 'бля', 'тг', 'tg', 'fb'].includes(badWord)) continue;
 
     for (const variation of textsToCheck) {
-      if (variation.includes(badWord)) {
+      // Check for whole word match using Unicode-aware word boundaries
+      // \b doesn't work with Cyrillic, so use \p{L} lookarounds instead
+      // This ensures we match "hell" but not "hello", and also works with Cyrillic
+      const escapedBadWord = badWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`(?:^|[^\\p{L}])${escapedBadWord}(?:$|[^\\p{L}])`, 'u');
+      
+      if (regex.test(variation)) {
         console.warn(`[Moderation] Blocked by local filter. Trigger word: "${badWord}"`);
         return false; // UNSAFE
       }

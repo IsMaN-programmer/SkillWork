@@ -841,7 +841,7 @@ function RegisterModal({
 
                 <button
                   type="button"
-                  className="w-full py-3 text-sm font-medium rounded-xl flex items-center justify-center gap-2 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+                  className="w-full py-3 text-sm font-medium rounded-xl flex items-center justify-center gap-2 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
                   onClick={() => toast.info('Локальный режим: вход через Google будет добавлен позже.')}
                 >
                   <svg viewBox="0 0 24 24" className="w-4 h-4" fill="currentColor">
